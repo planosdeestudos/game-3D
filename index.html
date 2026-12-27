@@ -1593,6 +1593,7 @@ class ParticleSystem {
             m = new THREE.Mesh(geo || this.geo, new THREE.MeshBasicMaterial({
                 color, transparent: true, opacity: 1, depthWrite: false
             }));
+            m.userData.pooled = true;
             this.scene.add(m);
         } else {
             if (geo && m.geometry !== geo) {
@@ -1920,6 +1921,9 @@ class GameEngine {
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.1));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.BasicShadowMap;
+        // Mapa de sombras atualizado sob demanda (ver loop): regenerar a cada frame custa caro
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = true;
 
         this.scene = new THREE.Scene();
         this.scene.fog = new THREE.FogExp2(0x87ceeb, 0.006);
@@ -2044,6 +2048,7 @@ class GameEngine {
         await upd(4, 'WebGL...');
 
         // Mapa (mapa.js)
+        this._sweepSceneForNewMap();
         this.world = new WorldMap(this.scene);
         await this.world.build(upd);
 
@@ -2704,6 +2709,10 @@ class GameEngine {
 
     /** Descarta mundo atual e monta mapa 1 fresco (colecionáveis + inimigos). */
     async _rebuildMap1ForNewGame() {
+        // Espera a construção inicial do mundo terminar, senão as duas se sobrepõem e duplicam a vila
+        if (this._initPromise) {
+            try { await this._initPromise; } catch (e) { console.warn('init falhou', e); }
+        }
         if (typeof WorldMap === 'undefined') {
             this.mapId = 1;
             return;
@@ -2743,6 +2752,7 @@ class GameEngine {
         if (this.world && typeof this.world.dispose === 'function') {
             this.world.dispose();
         }
+        this._sweepSceneForNewMap();
         this.world = new WorldMap(this.scene);
         await this.world.build(() => {});
         if (this.player) this.player.world = this.world;
@@ -2793,6 +2803,12 @@ class GameEngine {
         this.lastTime = time;
         this._frames++;
         this._fpsAcc += dt;
+        // Sombras: regenera o mapa de sombras ~15 vezes por segundo (o sol muda devagar)
+        this._shadowAcc = (this._shadowAcc || 0) + dt;
+        if (this._shadowAcc >= 1 / 15) {
+            this._shadowAcc = 0;
+            this.renderer.shadowMap.needsUpdate = true;
+        }
         if (this._fpsAcc >= 0.5) {
             this._lastFps = Math.round(this._frames / this._fpsAcc);
             this._frames = 0;
@@ -3285,6 +3301,33 @@ class GameEngine {
         }, 400);
     }
 
+    /**
+     * Remove da cena o que sobrou do mapa anterior e que o dispose() não alcança
+     * (muralha, cerca, NPCs, inimigos e ervas da vila). Mantém o que existia antes
+     * do primeiro mapa (luzes, sol, nuvens), o jogador e o pool de efeitos.
+     * Sem isso, cada troca de mapa acumula centenas de malhas invisíveis que
+     * continuam sendo desenhadas e projetando sombra.
+     */
+    _sweepSceneForNewMap() {
+        if (!this._globalSceneObjects) this._globalSceneObjects = new Set(this.scene.children);
+        const keep = this._globalSceneObjects;
+        const player = this.player && this.player.group;
+        let removed = 0;
+        for (const obj of this.scene.children.slice()) {
+            if (keep.has(obj) || obj === player || obj.isLight) continue;
+            if (obj.userData && obj.userData.pooled) continue;
+            this.scene.remove(obj);
+            obj.traverse(o => {
+                if (o.geometry) o.geometry.dispose();
+                if (o.material) {
+                    (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose && m.dispose());
+                }
+            });
+            removed++;
+        }
+        return removed;
+    }
+
     async transitionToMap2() {
         if (this._mapTransitioning) return;
         if (typeof WorldMap2 === 'undefined') {
@@ -3325,6 +3368,7 @@ class GameEngine {
             }
 
             // Constrói mapa 2
+            this._sweepSceneForNewMap();
             this.world = new WorldMap2(this.scene);
             this.world.carriageQuestDone = !!(this._carriageQuest && this._carriageQuest.status === 'done');
             await this.world.build((pct, msg) => {
@@ -3662,6 +3706,7 @@ class GameEngine {
                 this.world.dispose();
             }
 
+            this._sweepSceneForNewMap();
             this.world = new WorldMap(this.scene);
             await this.world.build(() => {});
             this.player.world = this.world;
@@ -3743,6 +3788,7 @@ class GameEngine {
                 this.world.dispose();
             }
 
+            this._sweepSceneForNewMap();
             this.world = new WorldMap3(this.scene);
             await this.world.build(() => {});
             this.player.world = this.world;
@@ -3814,6 +3860,7 @@ class GameEngine {
                 this.world.dispose();
             }
 
+            this._sweepSceneForNewMap();
             this.world = new WorldMap(this.scene);
             await this.world.build(() => {});
             this.player.world = this.world;
@@ -3959,6 +4006,7 @@ class GameEngine {
                 this.world.dispose();
             }
 
+            this._sweepSceneForNewMap();
             this.world = new WorldMap3(this.scene);
             await this.world.build(() => {});
             this.player.world = this.world;
@@ -5663,7 +5711,8 @@ class GameEngine {
 let Game;
 window.onload = () => {
     Game = new GameEngine();
-    Game.init();
+    // Guarda a promessa: a primeira construção do mundo não pode se sobrepor à do novo jogo
+    Game._initPromise = Game.init();
 };
 </script>
 </body>
