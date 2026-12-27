@@ -968,18 +968,19 @@
         }
 
         /**
-         * Esconderijo dos Ladrões: prédio grande de pedra e madeira, com torres,
-         * telhado de duas águas e pátio com fogueira. A entrada fica voltada para o
-         * centro do vale (+Z) e o prédio não é rotacionado, então os colisores são
-         * caixas alinhadas aos eixos (exatas).
+         * Esconderijo dos Ladrões em ruínas: prédio de pedra carbonizada com paredes
+         * desabadas, telhado parcialmente caído, torre quebrada, gaiola de caveira
+         * pendurada, caveiras nas estacas, árvores mortas e fogueira apagada.
+         * A entrada fica voltada para o centro do vale (+Z), sem rotação: os
+         * colisores são caixas alinhadas aos eixos.
          */
         _buildBanditHideout() {
             const hc = this.cfg.hideout || { x: -52, z: -74 };
             const cx = hc.x, cz = hc.z;
-            const W = 16, D = 12, H = 5.2, T = 0.9;     // largura, profundidade, altura da parede, espessura
+            const W = 16, D = 12, H = 5.2, T = 0.9;
             const DOOR_W = 2.6, DOOR_H = 3.4;
-            const PITCH = 0.5;                          // inclinação do telhado (rad)
-            const RIDGE = Math.tan(PITCH) * (D / 2 + 0.6); // altura da cumeeira acima do beiral
+            const PITCH = 0.5;
+            const RIDGE = Math.tan(PITCH) * (D / 2 + 0.6);
 
             // Terreno sob a construção: piso acima do ponto mais alto, fundação até o mais baixo
             let minH = Infinity, maxH = -Infinity;
@@ -999,157 +1000,243 @@
             const mat = (color, rough, extra) => new THREE.MeshStandardMaterial(
                 Object.assign({ color, roughness: rough, metalness: 0 }, extra || {})
             );
-            const stone = mat(0x57534e, 0.95);
-            const stoneDark = mat(0x3f3b37, 0.96);
-            const timber = mat(0x5a3b22, 0.9);
-            const timberDark = mat(0x3a2514, 0.92);
-            const roofMat = mat(0x2b2a2f, 0.85, { metalness: 0.05 });
-            const floorMat = mat(0x6b4a2b, 0.9);
-            const iron = mat(0x3b3f45, 0.6, { metalness: 0.5 });
-            const clothRed = mat(0x6b1d1d, 0.95);
-            const clothGreen = mat(0x3f5d3a, 0.95);
-            const flagMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.9, side: THREE.DoubleSide });
-            const glowMat = new THREE.MeshBasicMaterial({ color: 0xffa64d });
+            const stone = mat(0x47433f, 0.97);
+            const stoneDark = mat(0x262321, 0.98);
+            const stoneMoss = mat(0x34412f, 0.98);
+            const timber = mat(0x30200f, 0.95);
+            const timberDark = mat(0x1a100a, 0.96);
+            const roofMat = mat(0x1c1a1f, 0.92);
+            const floorMat = mat(0x2e2219, 0.95);
+            const iron = mat(0x2a2d32, 0.6, { metalness: 0.5 });
+            const cloth = mat(0x2b0d0e, 0.97, { side: THREE.DoubleSide });
+            const bone = mat(0x9c927c, 0.8);
+            const ash = mat(0x0d0c0b, 1);
+            const ashDecal = mat(0x0d0c0b, 1, { transparent: true, opacity: 0.55, depthWrite: false });
+            const emberMat = new THREE.MeshBasicMaterial({ color: 0xb4400f });
+            const windowGlow = new THREE.MeshBasicMaterial({ color: 0x8a3210 });
+            const eyeGlow = new THREE.MeshBasicMaterial({ color: 0x84cc16 });
+            const cobweb = new THREE.MeshBasicMaterial({ color: 0xa8a8a8, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 
-            // Malha em coordenadas locais (x, z) com y absoluto
-            const put = (geo, m, x, y, z, rx, ry) => {
+            // Malha em coordenadas locais (x, z) com y absoluto; r = {x, y, z} rotações opcionais
+            const put = (geo, m, x, y, z, r) => {
                 const mesh = new THREE.Mesh(geo, m);
                 mesh.position.set(cx + x, y, cz + z);
-                if (rx) mesh.rotation.x = rx;
-                if (ry) mesh.rotation.y = ry;
+                if (r) {
+                    mesh.rotation.x = r.x || 0;
+                    mesh.rotation.y = r.y || 0;
+                    mesh.rotation.z = r.z || 0;
+                }
                 mesh.castShadow = true;
                 mesh.receiveShadow = true;
                 group.add(mesh);
                 return mesh;
             };
             const groundAt = (x, z) => this.getTerrainHeight(cx + x, cz + z);
+            // Aleatoriedade determinística: a ruína é sempre igual
+            let seed = 7;
+            const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
 
-            // Fundação e piso
+            // Fundação rachada e piso
             put(new THREE.BoxGeometry(W + 1.4, floorY - baseY, D + 1.4), stoneDark, 0, (floorY + baseY) / 2, 0);
             put(new THREE.BoxGeometry(W - 2 * T, 0.12, D - 2 * T), floorMat, 0, floorY + 0.06, 0);
 
-            // Paredes
+            // ── Paredes ──
             const xLeft = -W / 2 + T / 2, xRight = W / 2 - T / 2;
             const zFront = D / 2 - T / 2, zBack = -D / 2 + T / 2;
             const segW = (W - DOOR_W) / 2, segX = DOOR_W / 2 + segW / 2;
-            put(new THREE.BoxGeometry(W, H + 0.5, T), stone, 0, floorY + (H + 0.5) / 2, zBack);
-            put(new THREE.BoxGeometry(T, H, D), stone, xLeft, floorY + H / 2, 0);
-            put(new THREE.BoxGeometry(T, H, D), stone, xRight, floorY + H / 2, 0);
+            // Fundos: brecha central (a parede desabou)
+            const backHalf = W / 2 - 2.2;
+            const backC = W / 2 - backHalf / 2;
+            put(new THREE.BoxGeometry(backHalf, H + 0.5, T), stone, -backC, floorY + (H + 0.5) / 2, zBack);
+            put(new THREE.BoxGeometry(backHalf, H * 0.7, T), stoneDark, backC, floorY + (H * 0.7) / 2, zBack);
+            // Esquerda: quase toda caída, só um trecho de pé e um muro baixo
+            put(new THREE.BoxGeometry(T, H, 4), stone, xLeft, floorY + H / 2, -4);
+            put(new THREE.BoxGeometry(T, H * 0.35, 2.4), stoneDark, xLeft, floorY + (H * 0.35) / 2, 2.6);
+            // Direita: trechos de alturas diferentes, com um buraco no meio
+            put(new THREE.BoxGeometry(T, H, 4), stone, xRight, floorY + H / 2, -4);
+            put(new THREE.BoxGeometry(T, H * 0.6, 5), stoneDark, xRight, floorY + (H * 0.6) / 2, 0.5);
+            put(new THREE.BoxGeometry(T, H * 0.85, 3), stone, xRight, floorY + (H * 0.85) / 2, 4.5);
+            // Musgo nos topos quebrados
+            put(new THREE.BoxGeometry(T + 0.1, 0.18, 2.4), stoneMoss, xRight, floorY + H * 0.6 + 0.09, 0.5);
+            // Frente: lado esquerdo de pé, direito quebrado, verga caída pendurada
             put(new THREE.BoxGeometry(segW, H + 0.5, T), stone, -segX, floorY + (H + 0.5) / 2, zFront);
-            put(new THREE.BoxGeometry(segW, H + 0.5, T), stone, segX, floorY + (H + 0.5) / 2, zFront);
-            put(new THREE.BoxGeometry(DOOR_W, H - DOOR_H, T), stone, 0, floorY + DOOR_H + (H - DOOR_H) / 2, zFront);
-            // Vigas de madeira na fachada
-            put(new THREE.BoxGeometry(W + 0.2, 0.25, 0.2), timberDark, 0, floorY + H, zFront + T / 2 + 0.05);
-            put(new THREE.BoxGeometry(W + 0.2, 0.25, 0.2), timberDark, 0, floorY + 1.6, zFront + T / 2 + 0.05);
+            put(new THREE.BoxGeometry(segW, H * 0.45, T), stoneDark, segX, floorY + (H * 0.45) / 2, zFront);
+            put(new THREE.BoxGeometry(DOOR_W, H - DOOR_H, T), stone, 0, floorY + DOOR_H + (H - DOOR_H) / 2 - 0.1, zFront, { z: 0.22 });
+            // Viga queimada restante na fachada
+            put(new THREE.BoxGeometry(W * 0.45, 0.25, 0.2), timberDark, -W * 0.25, floorY + H * 0.6, zFront + T / 2 + 0.05, { z: -0.04 });
 
-            // Janelas com brilho (lado de fora)
-            const windowAt = (x, z, rotY) => {
-                put(new THREE.BoxGeometry(0.12, 1.4, 1.5), timberDark, x, floorY + 2.9, z, 0, rotY);
-                put(new THREE.BoxGeometry(0.14, 1.0, 1.1), glowMat, x, floorY + 2.9, z, 0, rotY);
+            // Janelas: algumas apagadas, outras com brilho avermelhado
+            const windowAt = (x, z, ry, lit) => {
+                put(new THREE.BoxGeometry(0.12, 1.4, 1.5), timberDark, x, floorY + 2.9, z, { y: ry });
+                if (lit) put(new THREE.BoxGeometry(0.14, 1.0, 1.1), windowGlow, x, floorY + 2.9, z, { y: ry });
             };
-            windowAt(-W / 2 - 0.02, -2.5, 0); windowAt(-W / 2 - 0.02, 2.5, 0);
-            windowAt(W / 2 + 0.02, -2.5, 0);  windowAt(W / 2 + 0.02, 2.5, 0);
-            windowAt(-3, -D / 2 - 0.02, Math.PI / 2); windowAt(3, -D / 2 - 0.02, Math.PI / 2);
+            windowAt(-W / 2 - 0.02, -4, 0, false);
+            windowAt(W / 2 + 0.02, -4, 0, true);
+            windowAt(W / 2 + 0.02, 4.5, 0, true);
+            windowAt(-3, -D / 2 - 0.02, Math.PI / 2, false);
 
-            // Portas e tochas da entrada
-            put(new THREE.BoxGeometry(DOOR_W - 0.3, DOOR_H - 0.15, 0.12), timberDark, 0, floorY + (DOOR_H - 0.15) / 2 + 0.05, zFront);
-            put(new THREE.BoxGeometry(DOOR_W - 0.3, 0.1, 0.14), iron, 0, floorY + 1.0, zFront + 0.02);
-            put(new THREE.BoxGeometry(DOOR_W - 0.3, 0.1, 0.14), iron, 0, floorY + 2.4, zFront + 0.02);
+            // Porta arrancada: uma folha pendurada aberta, ferragens soltas
+            put(new THREE.BoxGeometry(DOOR_W - 0.3, DOOR_H - 0.15, 0.12), timberDark, -DOOR_W / 2 + 0.2, floorY + DOOR_H / 2, zFront + 0.35, { y: 1.1 });
+            put(new THREE.BoxGeometry(DOOR_W - 0.3, 0.1, 0.14), iron, -DOOR_W / 2 + 0.2, floorY + 1.0, zFront + 0.35, { y: 1.1 });
+            // Tochas apagadas com brasas fracas
             for (const sx of [-1, 1]) {
                 const tx = sx * (DOOR_W / 2 + 0.55), tz = D / 2 + 0.6;
                 const gy = groundAt(tx, tz);
-                put(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 6), timberDark, tx, gy + 0.85, tz);
-                put(new THREE.ConeGeometry(0.16, 0.45, 6), glowMat, tx, gy + 1.95, tz);
+                put(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 6), timberDark, tx, gy + 0.85, tz, { z: sx * 0.08 });
+                put(new THREE.ConeGeometry(0.13, 0.35, 6), emberMat, tx, gy + 1.8, tz);
             }
 
-            // Torres (duas na frente, uma vigia atrás)
+            // ── Torres ──
             const towerH = H + 2.6;
-            const towers = [
-                { x: -(W / 2 + 0.6), z: D / 2 + 0.6 },
-                { x: W / 2 + 0.6, z: D / 2 + 0.6 },
-                { x: W / 2 + 0.8, z: -D / 2 - 0.8 }
-            ];
-            for (const t of towers) {
-                put(new THREE.CylinderGeometry(1.5, 1.6, floorY + towerH - baseY, 12), stone, t.x, (floorY + towerH + baseY) / 2, t.z);
-                put(new THREE.ConeGeometry(1.9, 2.4, 10), roofMat, t.x, floorY + towerH + 1.2, t.z);
-            }
+            const towerBase = (y) => (floorY + y + baseY) / 2;
+            // Frente-esquerda: de pé, telhado escuro
+            const tLx = -(W / 2 + 0.6), tLz = D / 2 + 0.6;
+            put(new THREE.CylinderGeometry(1.5, 1.6, floorY + towerH - baseY, 12), stone, tLx, towerBase(towerH), tLz);
+            put(new THREE.ConeGeometry(1.9, 2.4, 10), roofMat, tLx, floorY + towerH + 1.2, tLz);
+            // Frente-direita: quebrada, topo irregular e telhado caído no chão
+            const tRx = W / 2 + 0.6, tRz = D / 2 + 0.6;
+            put(new THREE.CylinderGeometry(1.5, 1.6, floorY + 3.4 - baseY, 12), stoneDark, tRx, towerBase(3.4), tRz);
+            put(new THREE.CylinderGeometry(0.9, 1.0, 0.7, 9), stoneDark, tRx + 0.2, floorY + 3.4 + 0.2, tRz - 0.2, { x: 0.12 });
+            put(new THREE.ConeGeometry(1.9, 2.4, 10), roofMat, tRx + 2.2, groundAt(tRx + 2.2, tRz + 1.2) + 0.9, tRz + 1.2, { x: Math.PI / 2, z: 0.4 });
+            // Traseira: inclinada, como se estivesse cedendo
+            const tBx = W / 2 + 0.8, tBz = -D / 2 - 0.8;
+            put(new THREE.CylinderGeometry(1.5, 1.6, floorY + towerH - baseY, 12), stone, tBx, towerBase(towerH), tBz, { z: 0.07 });
+            put(new THREE.ConeGeometry(1.9, 2.4, 10), roofMat, tBx + 0.25, floorY + towerH + 1.2, tBz, { z: 0.07 });
 
-            // Telhado de duas águas: cumeeira ao longo de X
+            // ── Telhado: água da frente ainda de pé (torta), água de trás caída ──
             const panelL = (D / 2 + 0.6) / Math.cos(PITCH);
-            const panelGeo = new THREE.BoxGeometry(W + 1.2, 0.25, panelL);
             const roofY = floorY + H + RIDGE / 2;
-            put(panelGeo, roofMat, 0, roofY, D / 4 + 0.3, PITCH, 0);
-            put(panelGeo, roofMat, 0, roofY, -(D / 4 + 0.3), -PITCH, 0);
-            put(new THREE.BoxGeometry(W + 1.2, 0.3, 0.35), timberDark, 0, floorY + H + RIDGE, 0);
-
-            // Empenas laterais (triângulos sob o telhado)
+            put(new THREE.BoxGeometry(W + 1.2, 0.25, panelL), roofMat, 0, roofY, D / 4 + 0.3, { x: PITCH, z: 0.06 });
+            put(new THREE.BoxGeometry(W * 0.5, 0.22, 4.2), roofMat, 4.2, floorY + 0.5, -2.2, { x: 0.15, y: 0.4, z: 0.35 });
+            // Cumeeira partida
+            put(new THREE.BoxGeometry(9.6, 0.3, 0.35), timber, -3.8, floorY + H + RIDGE, 0, { z: 0.03 });
+            // Empena direita de pé; a esquerda desabou
             const gShape = new THREE.Shape();
             gShape.moveTo(-(D / 2 + 0.6), 0);
             gShape.lineTo(D / 2 + 0.6, 0);
             gShape.lineTo(0, RIDGE);
             gShape.closePath();
             const gableGeo = new THREE.ExtrudeGeometry(gShape, { depth: T, bevelEnabled: false });
-            // Rotação de +90° em Y: a espessura (Z local) vira X do mundo
-            put(gableGeo, stone, -W / 2, floorY + H, 0, 0, Math.PI / 2);
-            put(gableGeo, stone, W / 2 - T, floorY + H, 0, 0, Math.PI / 2);
+            put(gableGeo, stoneDark, W / 2 - T, floorY + H, 0, { y: Math.PI / 2 });
 
-            // Interior: mesa com bancos, barris, caixas, suporte de armas, camas e lanterna
+            // Gaiola com caveira pendurada na cumeeira por correntes
+            const ridgeY = floorY + H + RIDGE;
+            const chain = (x, z, len) => put(new THREE.CylinderGeometry(0.025, 0.025, len, 4), iron, x, ridgeY - len / 2, z);
+            chain(0.6, 1.2, 2.2);
+            chain(0.6 + 0.2, 1.2 + 0.2, 2.2);
+            const cageY = ridgeY - 2.5;
+            put(new THREE.TorusGeometry(0.42, 0.03, 6, 14), iron, 0.6, cageY, 1.2, { x: Math.PI / 2 });
+            put(new THREE.SphereGeometry(0.2, 10, 8), bone, 0.6, cageY, 1.2);
+
+            // ── Interior: mesa, bancos, barris, caixas, suporte de armas, camas ──
             const tableZ = -1.5;
-            put(new THREE.BoxGeometry(4.0, 0.12, 1.2), timber, 0, floorY + 0.92, tableZ);
+            put(new THREE.BoxGeometry(4.0, 0.12, 1.2), timber, 0, floorY + 0.92, tableZ, { z: 0.02 });
             for (const lx of [-1.8, 1.8]) for (const lz of [-0.45, 0.45]) {
                 put(new THREE.BoxGeometry(0.14, 0.9, 0.14), timberDark, lx, floorY + 0.45, tableZ + lz);
             }
             put(new THREE.BoxGeometry(3.8, 0.1, 0.4), timberDark, 0, floorY + 0.48, tableZ - 0.95);
-            put(new THREE.BoxGeometry(3.8, 0.1, 0.4), timberDark, 0, floorY + 0.48, tableZ + 0.95);
-            put(new THREE.SphereGeometry(0.12, 8, 6), glowMat, 0.5, floorY + 1.1, tableZ);
+            put(new THREE.BoxGeometry(3.8, 0.1, 0.4), timberDark, 0, floorY + 0.48, tableZ + 0.95, { z: 0.05 });
+            put(new THREE.SphereGeometry(0.12, 8, 6), emberMat, 0.5, floorY + 1.1, tableZ);
             for (const [bx, bz] of [[-5.5, -3.0], [-4.7, -3.7], [5.3, -3.2]]) {
                 put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), timber, bx, floorY + 0.5, bz);
             }
-            put(new THREE.BoxGeometry(0.9, 0.9, 0.9), timber, 4.6, floorY + 0.45, 0.4);
-            put(new THREE.BoxGeometry(0.6, 0.6, 0.6), timber, 4.6, floorY + 1.2, 0.4);
-            put(new THREE.BoxGeometry(0.3, 2.2, 2.4), timberDark, -6.9, floorY + 1.1, -1.0);
+            // Barril tombado e apodrecido
+            put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), timberDark, -2.5, floorY + 0.42, 3.5, { z: Math.PI / 2 });
+            put(new THREE.BoxGeometry(0.9, 0.9, 0.9), timber, 4.6, floorY + 0.45, 0.4, { y: 0.2 });
+            put(new THREE.BoxGeometry(0.6, 0.6, 0.6), timberDark, 4.6, floorY + 1.2, 0.4, { y: 0.5 });
+            put(new THREE.BoxGeometry(0.3, 2.2, 2.4), timberDark, -6.9, floorY + 1.1, -1.0, { z: 0.04 });
             for (const sz of [-0.8, 0, 0.8]) {
                 put(new THREE.CylinderGeometry(0.035, 0.035, 2.3, 5), iron, -6.9, floorY + 1.3, -1.0 + sz);
             }
-            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), clothRed, 5.2, floorY + 0.2, -4.2);
-            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), clothGreen, -5.2, floorY + 0.2, 3.9);
-            put(new THREE.PlaneGeometry(2.4, 3.0), flagMat, 0, floorY + 2.6, zBack + T / 2 + 0.02);
+            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), cloth, 5.2, floorY + 0.2, -4.2, { y: 0.3 });
+            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), cloth, -5.2, floorY + 0.2, 3.9, { y: -0.2 });
+            // Ossos espalhados pelo chão
+            for (let k = 0; k < 7; k++) {
+                const bxp = -5.5 + rnd() * 11, bzp = -4.5 + rnd() * 9;
+                put(new THREE.BoxGeometry(0.12 + rnd() * 0.12, 0.05, 0.4 + rnd() * 0.2), bone, bxp, floorY + 0.09, bzp, { y: rnd() * 3 });
+            }
+            // Teias de aranha nos cantos
+            const webShape = new THREE.Shape();
+            webShape.moveTo(0, 0); webShape.lineTo(1.6, 0); webShape.lineTo(0, 1.6); webShape.closePath();
+            const webGeo = new THREE.ShapeGeometry(webShape);
+            put(webGeo, cobweb, -W / 2 + T, floorY + H - 1.6, -D / 2 + T + 0.02);
+            const webR = put(webGeo, cobweb, W / 2 - T, floorY + H - 1.6, -D / 2 + T + 0.02);
+            webR.scale.x = -1;
 
-            // Pátio da frente: fogueira, mastro com bandeira e barris
+            // ── Pátio: fogueira apagada, mastro quebrado, caveiras nas estacas ──
             const fx = -5.0, fz = D / 2 + 3.8, fy = groundAt(fx, fz);
+            put(new THREE.CircleGeometry(1.3, 14), ashDecal, fx, fy + 0.03, fz, { x: -Math.PI / 2 });
             for (let i = 0; i < 6; i++) {
                 const a = (i / 6) * Math.PI * 2;
                 put(new THREE.DodecahedronGeometry(0.22, 0), stoneDark,
                     fx + Math.cos(a) * 0.7, fy + 0.15, fz + Math.sin(a) * 0.7);
             }
-            put(new THREE.ConeGeometry(0.32, 0.7, 6), glowMat, fx, fy + 0.45, fz);
-            put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 5), timberDark, fx, fy + 0.1, fz, Math.PI / 2 - 0.5, 0);
-            put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 5), timberDark, fx, fy + 0.1, fz, Math.PI / 2 + 0.5, 0);
+            put(new THREE.ConeGeometry(0.25, 0.4, 6), emberMat, fx, fy + 0.22, fz);
+            put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 5), timberDark, fx, fy + 0.1, fz, { x: Math.PI / 2 - 0.5 });
+            put(new THREE.CylinderGeometry(0.09, 0.09, 0.8, 5), timberDark, fx + 0.2, fy + 0.1, fz, { x: Math.PI / 2 + 0.6 });
+            // Mancha de fuligem no chão em frente à porta
+            put(new THREE.CircleGeometry(2.6, 16), ashDecal, 0, groundAt(0, zFront + 3) + 0.03, zFront + 3, { x: -Math.PI / 2 });
+
             const mx = 9.5, mz = D / 2 + 3.0, my = groundAt(mx, mz);
-            put(new THREE.CylinderGeometry(0.08, 0.1, 7.0, 6), timberDark, mx, my + 3.5, mz);
-            put(new THREE.PlaneGeometry(2.0, 1.2), flagMat, mx + 1.0, my + 6.3, mz);
+            put(new THREE.CylinderGeometry(0.08, 0.1, 3.2, 6), timberDark, mx, my + 1.6, mz, { z: 0.05 });
+            put(new THREE.PlaneGeometry(1.8, 1.0), cloth, mx + 0.9, my + 2.7, mz, { z: -0.25 });
             for (const [bx, bz] of [[-9.0, 8.0], [-8.2, 8.9]]) {
                 put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), timber, bx, groundAt(bx, bz) + 0.5, bz);
             }
 
-            // Colisores (mesma convenção do resto do mapa)
+            // Caveiras em estacas com olhos verdes
+            const skullPoles = [[-9.0, 9.0], [1.0, 17.0], [12.0, 11.0]];
+            for (const [px, pz] of skullPoles) {
+                const py = groundAt(px, pz);
+                put(new THREE.CylinderGeometry(0.05, 0.06, 2.6, 5), timberDark, px, py + 1.3, pz);
+                put(new THREE.SphereGeometry(0.2, 10, 8), bone, px, py + 2.7, pz);
+                put(new THREE.SphereGeometry(0.035, 6, 5), eyeGlow, px - 0.07, py + 2.72, pz + 0.17);
+                put(new THREE.SphereGeometry(0.035, 6, 5), eyeGlow, px + 0.07, py + 2.72, pz + 0.17);
+            }
+
+            // Árvores mortas em volta
+            const deadTrees = [[-13.0, 2.0], [15.0, 4.0], [-9.0, 17.0], [17.0, 18.0]];
+            for (const [tx, tz] of deadTrees) {
+                const ty = groundAt(tx, tz);
+                put(new THREE.CylinderGeometry(0.14, 0.24, 4.2, 6), timberDark, tx, ty + 2.1, tz, { z: 0.05 });
+                put(new THREE.CylinderGeometry(0.04, 0.06, 1.4, 4), timberDark, tx + 0.3, ty + 3.4, tz, { z: -0.9 });
+                put(new THREE.CylinderGeometry(0.04, 0.06, 1.2, 4), timberDark, tx - 0.25, ty + 2.9, tz - 0.2, { z: 0.8, x: 0.3 });
+            }
+
+            // Entulho e tábuas quebradas pelo pátio
+            for (let k = 0; k < 14; k++) {
+                const rx = -14 + rnd() * 30, rz = -6 + rnd() * 24;
+                put(new THREE.DodecahedronGeometry(0.2 + rnd() * 0.3, 0), stoneDark, rx, groundAt(rx, rz) + 0.12, rz, { x: rnd() * 3, y: rnd() * 3 });
+            }
+            for (let k = 0; k < 4; k++) {
+                const rx = -12 + rnd() * 26, rz = -2 + rnd() * 18;
+                put(new THREE.BoxGeometry(1.6, 0.12, 0.25), timberDark, rx, groundAt(rx, rz) + 0.08, rz, { y: rnd() * 3, z: 0.1 });
+            }
+
+            // ── Colisores (mesma convenção do resto do mapa) ──
             const boxC = (x, z, hw, hd) => this.colliders.push({ x: cx + x, z: cz + z, halfW: hw, halfD: hd, type: 'hideout' });
             const circC = (x, z, r) => this.colliders.push({ x: cx + x, z: cz + z, radius: r, type: 'hideout' });
-            boxC(0, zBack, W / 2, T / 2);
-            boxC(xLeft, 0, T / 2, D / 2);
+            boxC(-backC, zBack, backHalf / 2, T / 2);
+            boxC(backC, zBack, backHalf / 2, T / 2);
+            boxC(xLeft, -4, T / 2, 2);
+            boxC(xLeft, 2.6, T / 2, 1.2);
             boxC(xRight, 0, T / 2, D / 2);
             boxC(-segX, zFront, segW / 2, T / 2);
             boxC(segX, zFront, segW / 2, T / 2);
-            for (const t of towers) circC(t.x, t.z, 1.6);
+            circC(tLx, tLz, 1.6);
+            circC(tRx, tRz, 1.6);
+            circC(tBx, tBz, 1.6);
             boxC(0, tableZ, 2.1, 0.7);
             boxC(0, tableZ - 0.95, 1.9, 0.25);
             boxC(0, tableZ + 0.95, 1.9, 0.25);
             circC(-5.5, -3.0, 0.45); circC(-4.7, -3.7, 0.45); circC(5.3, -3.2, 0.45);
+            circC(-2.5, 3.5, 0.5);
             circC(4.6, 0.4, 0.65);
             boxC(-6.9, -1.0, 0.3, 1.2);
             circC(fx, fz, 0.9);
             circC(mx, mz, 0.3);
             circC(-9.0, 8.0, 0.45); circC(-8.2, 8.9, 0.45);
+            for (const [tx, tz] of deadTrees) circC(tx, tz, 0.4);
 
             this.scene.add(group);
             this._groups.push(group);
