@@ -179,13 +179,16 @@
         // =====================================================================
         getTerrainHeight(x, z) {
             // Piso do covil: dentro da construção a altura é a do piso; ao redor, transição suave
-            const hf = this._hideoutFloor;
-            if (hf) {
-                const d = Math.max(Math.abs(x - hf.x) - hf.hw, Math.abs(z - hf.z) - hf.hd);
-                if (d <= 0) return hf.y;
-                if (d < hf.ring) {
-                    const t = d / hf.ring;
-                    return hf.y * (1 - t) + this._baseTerrainHeight(x, z) * t;
+            // Zonas planas (covil e calabouço): altura fixa dentro, transição suave ao redor (se ring > 0)
+            const zones = this._flatZones;
+            if (zones) {
+                for (const hf of zones) {
+                    const d = Math.max(Math.abs(x - hf.x) - hf.hw, Math.abs(z - hf.z) - hf.hd);
+                    if (d <= 0) return hf.y;
+                    if (hf.ring > 0 && d < hf.ring) {
+                        const t = d / hf.ring;
+                        return hf.y * (1 - t) + this._baseTerrainHeight(x, z) * t;
+                    }
                 }
             }
             return this._baseTerrainHeight(x, z);
@@ -265,7 +268,7 @@
                     minDistFromCenter: 18,
                     avoidWallInner: (this.cfg.wallRadius || 110) - 8,
                     avoidWallOuter: (this.cfg.wallRadius || 110) + 10,
-                    avoidZones: [this._hideoutZone]
+                    avoidZones: [this._hideoutZone, this._dungeonZone].filter(Boolean)
                 });
                 await this._trees.build(progress);
                 if (Array.isArray(this._trees.colliders)) {
@@ -1009,7 +1012,7 @@
             const baseY = minH - 0.8;
             // O jogador anda sobre a laje do piso (topo a +0.12) e o terreno ao redor é nivelado
             const hHW = W / 2 + 0.3, hHD = D / 2 + 0.3, hRing = 4;
-            this._hideoutFloor = { x: cx, z: cz, hw: hHW, hd: hHD, ring: hRing, y: floorY + 0.12 };
+            this._flatZones = [{ x: cx, z: cz, hw: hHW, hd: hHD, ring: hRing, y: floorY + 0.12 }];
 
             const group = new THREE.Group();
             group.name = 'bandit_hideout';
@@ -1273,6 +1276,10 @@
             const webR = put(webGeo, cobweb, W / 2 - T, floorY + H - 1.6, -D / 2 + T + 0.02);
             webR.scale.x = -1;
 
+            // Alçapão no piso: leva ao calabouço subterrâneo
+            put(new THREE.BoxGeometry(1.3, 0.08, 1.3), timberDark, 3, floorY + 0.16, 2);
+            put(new THREE.TorusGeometry(0.28, 0.03, 6, 12), iron, 3, floorY + 0.22, 2, { x: Math.PI / 2 });
+
             // ── Pátio: fogueira apagada, mastro quebrado, caveiras nas estacas ──
             const fx = -5.0, fz = D / 2 + 3.8, fy = groundAt(fx, fz);
             put(new THREE.CircleGeometry(1.3, 14), ashDecal, fx, fy + 0.03, fz, { x: -Math.PI / 2 });
@@ -1366,6 +1373,12 @@
                 tGeo.computeVertexNormals();
             }
 
+            // Calabouço subterrâneo com reféns (sob o terreno, acessado pelo alçapão)
+            this._buildDungeon({
+                stone, stoneDark, timber, timberDark, iron, bone, cloth, ash, emberMat, cobweb,
+                cx, cz, floorY
+            });
+
             // Bandidos de guarda no pátio (somados aos do vale em index.html)
             this.hideoutSpawns = [
                 { x: cx - 5.0, z: cz + 13.0, type: 'bandit' },
@@ -1376,6 +1389,243 @@
             ];
             // Zona onde a floresta não nasce
             this._hideoutZone = { x: cx, z: cz, r: 18 };
+        }
+
+        /**
+         * Calabouço do covil: sala fechada em y = -30, sob o terreno (fora da área do vale).
+         * Acesso pelo alçapão no piso do covil e volta por uma escada. Três reféns amarrados
+         * à parede do fundo; libertá-los dá ouro e XP.
+         */
+        _buildDungeon(M) {
+            const DX = 62, DZ = 62, DY = -30;
+            const RW = 15, RD = 11, RH = 4.6, T = 1;
+            const hw = RW / 2, hd = RD / 2;
+            this._dungeonZone = { x: DX, z: DZ, r: 17 };
+            if (!this._flatZones) this._flatZones = [];
+            this._flatZones.push({ x: DX, z: DZ, hw: hw + 0.3, hd: hd + 0.3, ring: 0, y: DY + 0.12 });
+
+            const dg = new THREE.Group();
+            dg.name = 'dungeon_covil';
+            // Coordenadas locais: x/z relativos ao centro, y relativo ao nível do calabouço
+            const put = (geo, m, x, y, z, r) => {
+                const mesh = new THREE.Mesh(geo, m);
+                mesh.position.set(DX + x, DY + y, DZ + z);
+                if (r) { mesh.rotation.x = r.x || 0; mesh.rotation.y = r.y || 0; mesh.rotation.z = r.z || 0; }
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                dg.add(mesh);
+                return mesh;
+            };
+            const boxC = (x, z, hx, hz) => this.colliders.push({ x: DX + x, z: DZ + z, halfW: hx, halfD: hz, type: 'dungeon' });
+            const circC = (x, z, r) => this.colliders.push({ x: DX + x, z: DZ + z, radius: r, type: 'dungeon' });
+            const mk = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0 });
+            const hairMat = mk(0x2a1a10, 0.9);
+            const skinMat = mk(0xc49476, 0.85);
+            const ropeMat = mk(0x6b4f2a, 0.95);
+            const glowTex = (() => {
+                const c = document.createElement('canvas');
+                c.width = c.height = 64;
+                const g = c.getContext('2d');
+                const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+                gr.addColorStop(0, 'rgba(255,150,60,0.9)');
+                gr.addColorStop(1, 'rgba(255,120,40,0)');
+                g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+                return new THREE.CanvasTexture(c);
+            })();
+            const tagTex = (text, color) => {
+                const c = document.createElement('canvas');
+                c.width = 256; c.height = 64;
+                const g = c.getContext('2d');
+                g.fillStyle = 'rgba(0,0,0,0.65)';
+                g.fillRect(0, 0, 256, 64);
+                g.fillStyle = color;
+                g.font = 'bold 34px sans-serif';
+                g.textAlign = 'center';
+                g.textBaseline = 'middle';
+                g.fillText(text, 128, 34);
+                return new THREE.CanvasTexture(c);
+            };
+            const tagSprite = (text, color, visible) => {
+                const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex(text, color), transparent: true, depthWrite: false }));
+                s.scale.set(1.5, 0.375, 1);
+                s.visible = visible;
+                return s;
+            };
+
+            // Piso, teto e paredes de pedra
+            const dungeonFloor = new THREE.MeshStandardMaterial({ color: 0x4a4742, roughness: 0.98, metalness: 0, map: M.stoneDark.map });
+            put(new THREE.BoxGeometry(RW + 2 * T, 1, RD + 2 * T), dungeonFloor, 0, -0.5, 0);
+            put(new THREE.BoxGeometry(RW + 2 * T, T, RD + 2 * T), M.stoneDark, 0, RH + T / 2, 0);
+            put(new THREE.BoxGeometry(RW + 2 * T, RH, T), M.stone, 0, RH / 2, -(hd + T / 2));
+            put(new THREE.BoxGeometry(RW + 2 * T, RH, T), M.stone, 0, RH / 2, hd + T / 2);
+            put(new THREE.BoxGeometry(T, RH, RD), M.stone, -(hw + T / 2), RH / 2, 0);
+            put(new THREE.BoxGeometry(T, RH, RD), M.stone, hw + T / 2, RH / 2, 0);
+            boxC(0, -(hd + T / 2), RW / 2 + T, T / 2);
+            boxC(0, hd + T / 2, RW / 2 + T, T / 2);
+            boxC(-(hw + T / 2), 0, T / 2, hd);
+            boxC(hw + T / 2, 0, T / 2, hd);
+
+            // Teias nos cantos do fundo
+            const webShape = new THREE.Shape();
+            webShape.moveTo(0, 0); webShape.lineTo(1.6, 0); webShape.lineTo(0, 1.6); webShape.closePath();
+            const webGeo = new THREE.ShapeGeometry(webShape);
+            put(webGeo, M.cobweb, -hw + 0.02, RH - 0.02, -hd + 0.02).scale.set(1, -1, 1);
+            put(webGeo, M.cobweb, hw - 0.02, RH - 0.02, -hd + 0.02).scale.set(-1, -1, 1);
+
+            // Tochas com brilho quente nas duas paredes laterais
+            for (const sx of [-1, 1]) {
+                const tx = sx * (hw - 0.25), tz = -1.5;
+                put(new THREE.BoxGeometry(0.5, 0.1, 0.1), M.timberDark, tx - sx * 0.2, 2.6, tz);
+                put(new THREE.ConeGeometry(0.16, 0.4, 6), M.emberMat, tx - sx * 0.2, 2.9, tz);
+                const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+                glow.scale.set(2.2, 2.2, 1);
+                glow.position.set(DX + tx - sx * 0.2, DY + 3.0, DZ + tz);
+                dg.add(glow);
+            }
+
+            // Escada encostada na parede esquerda, subindo até um alçapão no teto
+            const ladX = -hw + 0.2, ladZ = -2;
+            for (const s of [-0.28, 0.28]) put(new THREE.BoxGeometry(0.07, RH, 0.07), M.timber, ladX, RH / 2, ladZ + s);
+            for (let y = 0.4; y < RH - 0.2; y += 0.45) put(new THREE.BoxGeometry(0.07, 0.06, 0.7), M.timber, ladX, y, ladZ);
+            put(new THREE.BoxGeometry(1.0, 0.08, 1.0), M.timberDark, ladX, RH - 0.03, ladZ);
+
+            // Mesa de comida com tigelas, bancos, barril e caixa
+            put(new THREE.BoxGeometry(3.2, 0.1, 1.2), M.timber, 2.8, 0.9, 2.0);
+            for (const lx of [-1.45, 1.45]) for (const lz of [-0.5, 0.5]) put(new THREE.BoxGeometry(0.12, 0.9, 0.12), M.timberDark, 2.8 + lx, 0.45, 2.0 + lz);
+            for (const bx of [2.2, 3.4]) put(new THREE.SphereGeometry(0.1, 8, 6), M.bone, bx, 1.0, 2.0);
+            put(new THREE.BoxGeometry(2.4, 0.1, 0.4), M.timberDark, 2.8, 0.45, 2.9);
+            put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), M.timber, -4.5, 0.5, 3.0);
+            put(new THREE.BoxGeometry(0.9, 0.9, 0.9), M.timber, 5.0, 0.45, -2.0);
+            circC(-4.5, 3.0, 0.45);
+            boxC(2.8, 2.0, 1.6, 0.6);
+            boxC(5.0, -2.0, 0.45, 0.45);
+
+            // Correntes pendendo do teto com um gancho
+            put(new THREE.CylinderGeometry(0.025, 0.025, 2.2, 4), M.iron, 0.5, RH - 1.1, -1.8);
+            put(new THREE.TorusGeometry(0.16, 0.03, 6, 12), M.iron, 0.5, RH - 2.3, -1.8);
+
+            // Ossos e crânios no chão
+            let seed = 11;
+            const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+            for (let k = 0; k < 9; k++) {
+                const bx = -6 + rnd() * 12, bz = -3 + rnd() * 6;
+                put(new THREE.BoxGeometry(0.12 + rnd() * 0.1, 0.05, 0.4 + rnd() * 0.2), M.bone, bx, 0.03, bz, { y: rnd() * 3 });
+            }
+            put(new THREE.SphereGeometry(0.16, 10, 8), M.bone, -5.2, 0.16, 1.2);
+            put(new THREE.SphereGeometry(0.16, 10, 8), M.bone, -4.7, 0.16, 1.8);
+
+            // Reféns amarrados e sentados contra a parede do fundo
+            const hostages = [];
+            const makeHostage = (lx, shirt, hair, label) => {
+                const hg = new THREE.Group();
+                hg.position.set(DX + lx, DY, DZ - hd + 0.3);
+                const cloth = mk(shirt, 0.95);
+                const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.3), cloth);
+                torso.position.set(0, 0.62, 0);
+                const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.8), mk(0x2e2a26, 0.95));
+                legs.position.set(0, 0.12, 0.35);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skinMat);
+                head.position.set(0, 1.1, 0.05);
+                const hairM = new THREE.Mesh(new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mk(hair, 0.9));
+                hairM.position.set(0, 1.13, 0.03);
+                hairM.material = hairMat;
+                for (const sx of [-1, 1]) {
+                    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.16), skinMat);
+                    arm.position.set(sx * 0.3, 0.6, -0.14);
+                    hg.add(arm);
+                }
+                const ropes = new THREE.Group();
+                for (const ry of [0.5, 0.75]) {
+                    const r = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.025, 6, 16), ropeMat);
+                    r.rotation.x = Math.PI / 2;
+                    r.position.set(0, ry, 0);
+                    ropes.add(r);
+                }
+                const tagCaptive = tagSprite('Refém', '#fbbf24', true);
+                const tagFree = tagSprite('Libertado', '#84cc16', false);
+                for (const t of [tagCaptive, tagFree]) t.position.set(0, 1.6, 0);
+                hg.add(torso, legs, head, hairM, ropes, tagCaptive, tagFree);
+                dg.add(hg);
+                // Argola na parede e corrente até o tornozelo
+                put(new THREE.TorusGeometry(0.1, 0.02, 5, 10), M.iron, lx + 0.7, 0.6, -hd + 0.06);
+                const h = { group: hg, ropes, tagCaptive, tagFree, done: false, label };
+                hostages.push(h);
+                circC(lx, -hd + 0.3, 0.32);
+                return h;
+            };
+            makeHostage(-4.2, 0x5a4a3a, 0x3a2414, 'Refém');
+            makeHostage(0.6, 0x4a3838, 0x6a5a3a, 'Refém');
+            makeHostage(4.6, 0x3a4450, 0x1a1410, 'Refém');
+
+            this.scene.add(dg);
+            this._groups.push(dg);
+
+            // Pontos de interação do calabouço e do alçapão do covil
+            const pts = (this._dungeonPts = []);
+            const teleport = (g, x, y, z) => {
+                const p = g.player;
+                if (!p) return;
+                p.position.set(x, y, z);
+                if (p.velocity && p.velocity.set) p.velocity.set(0, 0, 0);
+                if (p.group) p.group.position.copy(p.position);
+            };
+            pts.push({
+                kind: 'hatch', x: M.cx + 3, z: M.cz + 2, y: M.floorY, radius: 1.8,
+                label: 'Descer ao calabouço',
+                run: (g) => {
+                    teleport(g, DX - 4.6, DY + 0.12, DZ - 1.0);
+                    g.showToast('Escuridão e cheiro de mofo... um calabouço', 'amber');
+                }
+            });
+            pts.push({
+                kind: 'ladder', x: DX + ladX + 0.9, z: DZ + ladZ, y: DY, radius: 1.8,
+                label: 'Subir pela escada ao covil',
+                run: (g) => {
+                    teleport(g, M.cx + 3, M.floorY + 0.12, M.cz + 3.4);
+                    g.showToast('De volta ao covil dos ladrões', 'amber');
+                }
+            });
+            const total = hostages.length;
+            for (const h of hostages) {
+                const pt = {
+                    kind: 'hostage', x: h.group.position.x, z: DZ - hd + 1.3, y: DY, radius: 1.9,
+                    label: 'Libertar refém',
+                    run: (g) => {
+                        if (h.done) return;
+                        h.done = true;
+                        pt.done = true;
+                        h.ropes.visible = false;
+                        h.tagCaptive.visible = false;
+                        h.tagFree.visible = true;
+                        const n = hostages.filter(q => q.done).length;
+                        const p = g.player;
+                        if (p) {
+                            p.gold = (p.gold || 0) + 40;
+                            if (typeof p.gainXP === 'function') p.gainXP(30);
+                            else p.xp = (p.xp || 0) + 30;
+                        }
+                        g.showToast(n < total
+                            ? `Refém libertado (${n}/${total}) +40 ouro e +30 XP`
+                            : 'Todos os reféns foram libertados! +40 ouro e +30 XP', 'amber');
+                    }
+                };
+                pts.push(pt);
+            }
+        }
+
+        /** Ponto de interação do calabouço/alçapão mais próximo do jogador (ou null). */
+        getDungeonInteract(px, py, pz) {
+            const pts = this._dungeonPts;
+            if (!pts) return null;
+            let best = null, bd = Infinity;
+            for (const pt of pts) {
+                if (pt.done) continue;
+                if (Math.abs(py - pt.y) > 3) continue;
+                const dx = px - pt.x, dz = pz - pt.z;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < pt.radius * pt.radius && d2 < bd) { bd = d2; best = pt; }
+            }
+            return best ? { label: best.label, run: best.run } : null;
         }
 
         async _buildTrees() {

@@ -3032,6 +3032,15 @@ class GameEngine {
                 }
             }
         }
+        // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
+        if (!found && this.mapId === 2 && this.world && typeof this.world.getDungeonInteract === 'function') {
+            const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
+            if (di) {
+                document.getElementById('interaction-text').textContent = di.label;
+                el.classList.remove('opacity-0', 'translate-y-4');
+                found = true;
+            }
+        }
         // Portas de teleporte entre andares (aproximar = teleporta)
         if (!found && this.mapId === 4 && this.world && typeof this.world.getTeleportDoors === 'function') {
             const doors = this.world.getTeleportDoors();
@@ -4323,6 +4332,15 @@ class GameEngine {
             const ip = this.npcShopManager.getNearInteract(pp.x, pp.z);
             if (ip && ip.shopKey) {
                 this.openNpcShop(ip.shopKey);
+                return;
+            }
+        }
+
+        // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
+        if (this.mapId === 2 && this.world && typeof this.world.getDungeonInteract === 'function') {
+            const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
+            if (di) {
+                di.run(this);
                 return;
             }
         }
