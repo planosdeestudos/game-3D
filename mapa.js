@@ -189,6 +189,9 @@
             await progress(75, 'Colocando cristais e baús...');
             this._initCollectibles();
 
+            // Menos malhas no passe de sombra (peças minúsculas não projetam sombra visível)
+            if (typeof optimizeShadowCasters === 'function') optimizeShadowCasters(this.scene);
+
             this._built = true;
             await progress(80, 'Mapa pronto');
         }

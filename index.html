@@ -3352,10 +3352,15 @@ class GameEngine {
 
             if (typeof BanditManager !== 'undefined') {
                 this.banditManager = new BanditManager(this.scene, this.world, this.player, {
-                    onPlayerHit: hitCb
+                    onPlayerHit: hitCb,
+                    // Vale padrão + guarda do Esconderijo dos Ladrões (mapa2.js)
+                    spawns: [...BanditManager.DEFAULT_SPAWNS, ...(this.world.hideoutSpawns || [])]
                 });
                 if (typeof this.banditManager.spawn === 'function') {
                     await this.banditManager.spawn(() => {});
+                }
+                if (typeof optimizeShadowCasters === 'function') {
+                    optimizeShadowCasters(this.scene, this.player && this.player.group);
                 }
             }
 

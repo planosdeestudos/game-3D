@@ -23,8 +23,40 @@
         avoidWallOuter: null,
         areaSize: 260,
         woodPerTree: 2,
-        chopHits: 3
+        chopHits: 3,
+        /** Círculos {x, z, r} onde não nascem árvores (ex.: esconderijo) */
+        avoidZones: null
     };
+
+    /**
+     * Desliga a projeção de sombra de peças muito pequenas (olhos, fivelas, rebites...).
+     * Cada malha que projeta sombra é desenhada de novo no passe de sombra; tirar as
+     * menores corta essas chamadas sem mudar o que se vê de longe.
+     * `exclude` (opcional): objeto cujas malhas (ex.: o jogador) não são alteradas.
+     */
+    function optimizeShadowCasters(root, exclude, minRadius) {
+        const limit = minRadius || 0.35;
+        let changed = 0;
+        root.traverse(function (o) {
+            if (!o.isMesh || !o.castShadow || o.isInstancedMesh || !o.geometry) return;
+            if (exclude && isDescendant(o, exclude)) return;
+            const g = o.geometry;
+            if (!g.boundingSphere) g.computeBoundingSphere();
+            const s = Math.max(Math.abs(o.scale.x), Math.abs(o.scale.y), Math.abs(o.scale.z));
+            if (g.boundingSphere.radius * s < limit) {
+                o.castShadow = false;
+                changed++;
+            }
+        });
+        return changed;
+    }
+
+    function isDescendant(obj, root) {
+        for (let p = obj; p; p = p.parent) if (p === root) return true;
+        return false;
+    }
+
+    global.optimizeShadowCasters = optimizeShadowCasters;
 
     class TreeSystem {
         constructor(scene, world, options = {}) {
@@ -108,6 +140,9 @@
 
                 if (dist < minC) continue;
                 if (wIn != null && wOut != null && dist > wIn && dist < wOut) continue;
+
+                const zones = this.cfg.avoidZones;
+                if (zones && zones.some(z => Math.hypot(rx - z.x, rz - z.z) < z.r)) continue;
 
                 const ry = this.world.getTerrainHeight(rx, rz);
                 if (ry < waterLevel + 0.3) continue;

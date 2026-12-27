@@ -40,7 +40,9 @@
         /** Configurações visuais */
         enableFog: true,
         enableNoise: true,
-        terrainScale: 1.2
+        terrainScale: 1.2,
+        /** Esconderijo dos Ladrões (centro da construção, no sudoeste do vale) */
+        hideout: { x: -52, z: -74 }
     };
 
     const _dummy = new THREE.Object3D();
@@ -238,6 +240,9 @@
             await progress(35, 'Erguendo ruínas antigas...');
             await this._buildRuins();
 
+            await progress(45, 'Erguendo esconderijo dos ladrões...');
+            this._buildBanditHideout();
+
             await progress(50, 'Plantando floresta densa...');
             if (typeof TreeSystem !== 'undefined') {
                 this._trees = new TreeSystem(this.scene, this, {
@@ -245,7 +250,8 @@
                     areaSize: 200,
                     minDistFromCenter: 18,
                     avoidWallInner: (this.cfg.wallRadius || 110) - 8,
-                    avoidWallOuter: (this.cfg.wallRadius || 110) + 10
+                    avoidWallOuter: (this.cfg.wallRadius || 110) + 10,
+                    avoidZones: [this._hideoutZone]
                 });
                 await this._trees.build(progress);
                 if (Array.isArray(this._trees.colliders)) {
@@ -266,6 +272,9 @@
 
             await progress(95, 'Adicionando atmosfera...');
             this._setupAtmosphere();
+
+            // Menos malhas no passe de sombra (peças minúsculas não projetam sombra visível)
+            if (typeof optimizeShadowCasters === 'function') optimizeShadowCasters(this.scene);
 
             this._built = true;
             await progress(100, 'Vale Selvagem pronto');
@@ -956,6 +965,205 @@
 
             this.scene.add(statuesGroup);
             this._groups.push(statuesGroup);
+        }
+
+        /**
+         * Esconderijo dos Ladrões: prédio grande de pedra e madeira, com torres,
+         * telhado de duas águas e pátio com fogueira. A entrada fica voltada para o
+         * centro do vale (+Z) e o prédio não é rotacionado, então os colisores são
+         * caixas alinhadas aos eixos (exatas).
+         */
+        _buildBanditHideout() {
+            const hc = this.cfg.hideout || { x: -52, z: -74 };
+            const cx = hc.x, cz = hc.z;
+            const W = 16, D = 12, H = 5.2, T = 0.9;     // largura, profundidade, altura da parede, espessura
+            const DOOR_W = 2.6, DOOR_H = 3.4;
+            const PITCH = 0.5;                          // inclinação do telhado (rad)
+            const RIDGE = Math.tan(PITCH) * (D / 2 + 0.6); // altura da cumeeira acima do beiral
+
+            // Terreno sob a construção: piso acima do ponto mais alto, fundação até o mais baixo
+            let minH = Infinity, maxH = -Infinity;
+            for (let x = -W / 2 - 1; x <= W / 2 + 1; x += 1) {
+                for (let z = -D / 2 - 1; z <= D / 2 + 1; z += 1) {
+                    const h = this.getTerrainHeight(cx + x, cz + z);
+                    if (h < minH) minH = h;
+                    if (h > maxH) maxH = h;
+                }
+            }
+            const floorY = maxH + 0.05;
+            const baseY = minH - 0.8;
+
+            const group = new THREE.Group();
+            group.name = 'bandit_hideout';
+
+            const mat = (color, rough, extra) => new THREE.MeshStandardMaterial(
+                Object.assign({ color, roughness: rough, metalness: 0 }, extra || {})
+            );
+            const stone = mat(0x57534e, 0.95);
+            const stoneDark = mat(0x3f3b37, 0.96);
+            const timber = mat(0x5a3b22, 0.9);
+            const timberDark = mat(0x3a2514, 0.92);
+            const roofMat = mat(0x2b2a2f, 0.85, { metalness: 0.05 });
+            const floorMat = mat(0x6b4a2b, 0.9);
+            const iron = mat(0x3b3f45, 0.6, { metalness: 0.5 });
+            const clothRed = mat(0x6b1d1d, 0.95);
+            const clothGreen = mat(0x3f5d3a, 0.95);
+            const flagMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.9, side: THREE.DoubleSide });
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0xffa64d });
+
+            // Malha em coordenadas locais (x, z) com y absoluto
+            const put = (geo, m, x, y, z, rx, ry) => {
+                const mesh = new THREE.Mesh(geo, m);
+                mesh.position.set(cx + x, y, cz + z);
+                if (rx) mesh.rotation.x = rx;
+                if (ry) mesh.rotation.y = ry;
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                group.add(mesh);
+                return mesh;
+            };
+            const groundAt = (x, z) => this.getTerrainHeight(cx + x, cz + z);
+
+            // Fundação e piso
+            put(new THREE.BoxGeometry(W + 1.4, floorY - baseY, D + 1.4), stoneDark, 0, (floorY + baseY) / 2, 0);
+            put(new THREE.BoxGeometry(W - 2 * T, 0.12, D - 2 * T), floorMat, 0, floorY + 0.06, 0);
+
+            // Paredes
+            const xLeft = -W / 2 + T / 2, xRight = W / 2 - T / 2;
+            const zFront = D / 2 - T / 2, zBack = -D / 2 + T / 2;
+            const segW = (W - DOOR_W) / 2, segX = DOOR_W / 2 + segW / 2;
+            put(new THREE.BoxGeometry(W, H + 0.5, T), stone, 0, floorY + (H + 0.5) / 2, zBack);
+            put(new THREE.BoxGeometry(T, H, D), stone, xLeft, floorY + H / 2, 0);
+            put(new THREE.BoxGeometry(T, H, D), stone, xRight, floorY + H / 2, 0);
+            put(new THREE.BoxGeometry(segW, H + 0.5, T), stone, -segX, floorY + (H + 0.5) / 2, zFront);
+            put(new THREE.BoxGeometry(segW, H + 0.5, T), stone, segX, floorY + (H + 0.5) / 2, zFront);
+            put(new THREE.BoxGeometry(DOOR_W, H - DOOR_H, T), stone, 0, floorY + DOOR_H + (H - DOOR_H) / 2, zFront);
+            // Vigas de madeira na fachada
+            put(new THREE.BoxGeometry(W + 0.2, 0.25, 0.2), timberDark, 0, floorY + H, zFront + T / 2 + 0.05);
+            put(new THREE.BoxGeometry(W + 0.2, 0.25, 0.2), timberDark, 0, floorY + 1.6, zFront + T / 2 + 0.05);
+
+            // Janelas com brilho (lado de fora)
+            const windowAt = (x, z, rotY) => {
+                put(new THREE.BoxGeometry(0.12, 1.4, 1.5), timberDark, x, floorY + 2.9, z, 0, rotY);
+                put(new THREE.BoxGeometry(0.14, 1.0, 1.1), glowMat, x, floorY + 2.9, z, 0, rotY);
+            };
+            windowAt(-W / 2 - 0.02, -2.5, 0); windowAt(-W / 2 - 0.02, 2.5, 0);
+            windowAt(W / 2 + 0.02, -2.5, 0);  windowAt(W / 2 + 0.02, 2.5, 0);
+            windowAt(-3, -D / 2 - 0.02, Math.PI / 2); windowAt(3, -D / 2 - 0.02, Math.PI / 2);
+
+            // Portas e tochas da entrada
+            put(new THREE.BoxGeometry(DOOR_W - 0.3, DOOR_H - 0.15, 0.12), timberDark, 0, floorY + (DOOR_H - 0.15) / 2 + 0.05, zFront);
+            put(new THREE.BoxGeometry(DOOR_W - 0.3, 0.1, 0.14), iron, 0, floorY + 1.0, zFront + 0.02);
+            put(new THREE.BoxGeometry(DOOR_W - 0.3, 0.1, 0.14), iron, 0, floorY + 2.4, zFront + 0.02);
+            for (const sx of [-1, 1]) {
+                const tx = sx * (DOOR_W / 2 + 0.55), tz = D / 2 + 0.6;
+                const gy = groundAt(tx, tz);
+                put(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 6), timberDark, tx, gy + 0.85, tz);
+                put(new THREE.ConeGeometry(0.16, 0.45, 6), glowMat, tx, gy + 1.95, tz);
+            }
+
+            // Torres (duas na frente, uma vigia atrás)
+            const towerH = H + 2.6;
+            const towers = [
+                { x: -(W / 2 + 0.6), z: D / 2 + 0.6 },
+                { x: W / 2 + 0.6, z: D / 2 + 0.6 },
+                { x: W / 2 + 0.8, z: -D / 2 - 0.8 }
+            ];
+            for (const t of towers) {
+                put(new THREE.CylinderGeometry(1.5, 1.6, floorY + towerH - baseY, 12), stone, t.x, (floorY + towerH + baseY) / 2, t.z);
+                put(new THREE.ConeGeometry(1.9, 2.4, 10), roofMat, t.x, floorY + towerH + 1.2, t.z);
+            }
+
+            // Telhado de duas águas: cumeeira ao longo de X
+            const panelL = (D / 2 + 0.6) / Math.cos(PITCH);
+            const panelGeo = new THREE.BoxGeometry(W + 1.2, 0.25, panelL);
+            const roofY = floorY + H + RIDGE / 2;
+            put(panelGeo, roofMat, 0, roofY, D / 4 + 0.3, PITCH, 0);
+            put(panelGeo, roofMat, 0, roofY, -(D / 4 + 0.3), -PITCH, 0);
+            put(new THREE.BoxGeometry(W + 1.2, 0.3, 0.35), timberDark, 0, floorY + H + RIDGE, 0);
+
+            // Empenas laterais (triângulos sob o telhado)
+            const gShape = new THREE.Shape();
+            gShape.moveTo(-(D / 2 + 0.6), 0);
+            gShape.lineTo(D / 2 + 0.6, 0);
+            gShape.lineTo(0, RIDGE);
+            gShape.closePath();
+            const gableGeo = new THREE.ExtrudeGeometry(gShape, { depth: T, bevelEnabled: false });
+            // Rotação de +90° em Y: a espessura (Z local) vira X do mundo
+            put(gableGeo, stone, -W / 2, floorY + H, 0, 0, Math.PI / 2);
+            put(gableGeo, stone, W / 2 - T, floorY + H, 0, 0, Math.PI / 2);
+
+            // Interior: mesa com bancos, barris, caixas, suporte de armas, camas e lanterna
+            const tableZ = -1.5;
+            put(new THREE.BoxGeometry(4.0, 0.12, 1.2), timber, 0, floorY + 0.92, tableZ);
+            for (const lx of [-1.8, 1.8]) for (const lz of [-0.45, 0.45]) {
+                put(new THREE.BoxGeometry(0.14, 0.9, 0.14), timberDark, lx, floorY + 0.45, tableZ + lz);
+            }
+            put(new THREE.BoxGeometry(3.8, 0.1, 0.4), timberDark, 0, floorY + 0.48, tableZ - 0.95);
+            put(new THREE.BoxGeometry(3.8, 0.1, 0.4), timberDark, 0, floorY + 0.48, tableZ + 0.95);
+            put(new THREE.SphereGeometry(0.12, 8, 6), glowMat, 0.5, floorY + 1.1, tableZ);
+            for (const [bx, bz] of [[-5.5, -3.0], [-4.7, -3.7], [5.3, -3.2]]) {
+                put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), timber, bx, floorY + 0.5, bz);
+            }
+            put(new THREE.BoxGeometry(0.9, 0.9, 0.9), timber, 4.6, floorY + 0.45, 0.4);
+            put(new THREE.BoxGeometry(0.6, 0.6, 0.6), timber, 4.6, floorY + 1.2, 0.4);
+            put(new THREE.BoxGeometry(0.3, 2.2, 2.4), timberDark, -6.9, floorY + 1.1, -1.0);
+            for (const sz of [-0.8, 0, 0.8]) {
+                put(new THREE.CylinderGeometry(0.035, 0.035, 2.3, 5), iron, -6.9, floorY + 1.3, -1.0 + sz);
+            }
+            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), clothRed, 5.2, floorY + 0.2, -4.2);
+            put(new THREE.BoxGeometry(1.8, 0.14, 0.8), clothGreen, -5.2, floorY + 0.2, 3.9);
+            put(new THREE.PlaneGeometry(2.4, 3.0), flagMat, 0, floorY + 2.6, zBack + T / 2 + 0.02);
+
+            // Pátio da frente: fogueira, mastro com bandeira e barris
+            const fx = -5.0, fz = D / 2 + 3.8, fy = groundAt(fx, fz);
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                put(new THREE.DodecahedronGeometry(0.22, 0), stoneDark,
+                    fx + Math.cos(a) * 0.7, fy + 0.15, fz + Math.sin(a) * 0.7);
+            }
+            put(new THREE.ConeGeometry(0.32, 0.7, 6), glowMat, fx, fy + 0.45, fz);
+            put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 5), timberDark, fx, fy + 0.1, fz, Math.PI / 2 - 0.5, 0);
+            put(new THREE.CylinderGeometry(0.09, 0.09, 1.0, 5), timberDark, fx, fy + 0.1, fz, Math.PI / 2 + 0.5, 0);
+            const mx = 9.5, mz = D / 2 + 3.0, my = groundAt(mx, mz);
+            put(new THREE.CylinderGeometry(0.08, 0.1, 7.0, 6), timberDark, mx, my + 3.5, mz);
+            put(new THREE.PlaneGeometry(2.0, 1.2), flagMat, mx + 1.0, my + 6.3, mz);
+            for (const [bx, bz] of [[-9.0, 8.0], [-8.2, 8.9]]) {
+                put(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 10), timber, bx, groundAt(bx, bz) + 0.5, bz);
+            }
+
+            // Colisores (mesma convenção do resto do mapa)
+            const boxC = (x, z, hw, hd) => this.colliders.push({ x: cx + x, z: cz + z, halfW: hw, halfD: hd, type: 'hideout' });
+            const circC = (x, z, r) => this.colliders.push({ x: cx + x, z: cz + z, radius: r, type: 'hideout' });
+            boxC(0, zBack, W / 2, T / 2);
+            boxC(xLeft, 0, T / 2, D / 2);
+            boxC(xRight, 0, T / 2, D / 2);
+            boxC(-segX, zFront, segW / 2, T / 2);
+            boxC(segX, zFront, segW / 2, T / 2);
+            for (const t of towers) circC(t.x, t.z, 1.6);
+            boxC(0, tableZ, 2.1, 0.7);
+            boxC(0, tableZ - 0.95, 1.9, 0.25);
+            boxC(0, tableZ + 0.95, 1.9, 0.25);
+            circC(-5.5, -3.0, 0.45); circC(-4.7, -3.7, 0.45); circC(5.3, -3.2, 0.45);
+            circC(4.6, 0.4, 0.65);
+            boxC(-6.9, -1.0, 0.3, 1.2);
+            circC(fx, fz, 0.9);
+            circC(mx, mz, 0.3);
+            circC(-9.0, 8.0, 0.45); circC(-8.2, 8.9, 0.45);
+
+            this.scene.add(group);
+            this._groups.push(group);
+
+            // Bandidos de guarda no pátio (somados aos do vale em index.html)
+            this.hideoutSpawns = [
+                { x: cx - 5.0, z: cz + 13.0, type: 'bandit' },
+                { x: cx + 4.5, z: cz + 12.0, type: 'bandit' },
+                { x: cx + 11.5, z: cz + 6.0, type: 'archer' },
+                { x: cx - 10.5, z: cz + 4.0, type: 'archer' },
+                { x: cx - 2.0, z: cz + 15.5, type: 'leader' }
+            ];
+            // Zona onde a floresta não nasce
+            this._hideoutZone = { x: cx, z: cz, r: 18 };
         }
 
         async _buildTrees() {
