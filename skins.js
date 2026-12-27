@@ -239,10 +239,51 @@
         beltGem.position.set(0, 1.12, 0.48);
         g.add(beltGem);
 
+        // Escudo: a defesa (F / clique direito) anima este escudo
+        _buildLeftShield(player, dark, gold, gold);
         player.group.add(g);
     }
 
     // ─── DEFENSOR ────────────────────────────────────────────
+    /** Escudo no braço esquerdo: usado pelo Guerreiro e pelo Defensor.
+     *  Posição e giro são animados em personagem.js (_animateShield). */
+    function _buildLeftShield(player, boardMat, rimMat, accentMat) {
+        // ── Escudo nas costas (virado para fora, colado) ──
+        const shieldG = new THREE.Group();
+        const board = _shadow(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.46, 0.4, 0.08, 6), boardMat
+        ));
+        board.rotation.x = Math.PI / 2;
+        shieldG.add(board);
+        // Face decorativa virada para TRÁS (-Z), longe do corpo
+        const rimS = _shadow(new THREE.Mesh(
+            new THREE.TorusGeometry(0.44, 0.03, 6, 6), rimMat
+        ));
+        rimS.position.z = -0.05;
+        shieldG.add(rimS);
+        const crossH = _shadow(new THREE.Mesh(
+            new THREE.BoxGeometry(0.5, 0.07, 0.04), accentMat
+        ));
+        crossH.position.z = -0.06;
+        shieldG.add(crossH);
+        const crossV = _shadow(new THREE.Mesh(
+            new THREE.BoxGeometry(0.07, 0.5, 0.04), accentMat
+        ));
+        crossV.position.z = -0.06;
+        shieldG.add(crossV);
+        const boss = _shadow(new THREE.Mesh(
+            new THREE.SphereGeometry(0.09, 10, 8), rimMat
+        ));
+        boss.position.z = -0.1;
+        shieldG.add(boss);
+        // Escudo no braço esquerdo (posição e giro são animados em personagem.js)
+        shieldG.position.set(-0.2, -0.65, 0);
+        shieldG.rotation.y = Math.PI / 2;
+        shieldG.scale.setScalar(1.15);
+        player.leftArm.add(shieldG);
+        player.shield = shieldG;
+    }
+
     function _buildDefensorExtras(player) {
         // Peças anexadas ao torso/cabeça/braços para acompanhar animação de ataque
         const torsoG = new THREE.Group();
@@ -334,40 +375,7 @@
             torsoG.add(inlay);
         }
 
-        // ── Escudo nas costas (virado para fora, colado) ──
-        const shieldG = new THREE.Group();
-        const board = _shadow(new THREE.Mesh(
-            new THREE.CylinderGeometry(0.46, 0.4, 0.08, 6), black
-        ));
-        board.rotation.x = Math.PI / 2;
-        shieldG.add(board);
-        // Face decorativa virada para TRÁS (-Z), longe do corpo
-        const rimS = _shadow(new THREE.Mesh(
-            new THREE.TorusGeometry(0.44, 0.03, 6, 6), bronze
-        ));
-        rimS.position.z = -0.05;
-        shieldG.add(rimS);
-        const crossH = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.5, 0.07, 0.04), accent
-        ));
-        crossH.position.z = -0.06;
-        shieldG.add(crossH);
-        const crossV = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.07, 0.5, 0.04), accent
-        ));
-        crossV.position.z = -0.06;
-        shieldG.add(crossV);
-        const boss = _shadow(new THREE.Mesh(
-            new THREE.SphereGeometry(0.09, 10, 8), bronze
-        ));
-        boss.position.z = -0.1;
-        shieldG.add(boss);
-        // Escudo no braço esquerdo (posição e giro são animados em personagem.js)
-        shieldG.position.set(-0.2, -0.65, 0);
-        shieldG.rotation.y = Math.PI / 2;
-        shieldG.scale.setScalar(1.15);
-        player.leftArm.add(shieldG);
-        player.shield = shieldG;
+        _buildLeftShield(player, black, bronze, accent);
 
         // ── Decoração peito ──
         const medallion = _shadow(new THREE.Mesh(
