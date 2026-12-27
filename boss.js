@@ -555,7 +555,7 @@
                 if (boss.phase === 2) damage *= 1.2;
                 if (boss.phase === 3) damage *= 1.5;
 
-                const applied = this.player.takeDamage(damage);
+                const applied = this.player.takeDamage(damage, boss.pos);
                 if (applied && typeof this.onPlayerHit === 'function') {
                     this.onPlayerHit(damage);
                 }

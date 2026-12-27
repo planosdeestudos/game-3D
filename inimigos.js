@@ -989,7 +989,7 @@
 
             if (e.atkCd <= 0) {
                 e.attackAnim = 0.35;
-                const applied = this.player.takeDamage(e.damage);
+                const applied = this.player.takeDamage(e.damage, e.pos);
                 if (applied && typeof this.onPlayerHit === 'function') {
                     this.onPlayerHit(e.damage);
                 }

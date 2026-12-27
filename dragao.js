@@ -240,7 +240,8 @@
         }
 
         _hurt(amount) {
-            if (this.player.hp <= 0 || !this.player.takeDamage(amount)) return;
+            // Dano do dragão (mordida, sopro, lava, meteoro) não é bloqueado pelo escudo
+            if (this.player.hp <= 0 || !this.player.takeDamage(amount, undefined, true)) return;
             const o = document.getElementById('damage-overlay');
             if (o) { o.style.opacity = '1'; setTimeout(() => o.style.opacity = '0', 200); }
             if (this.player.hp <= 0) this.game.triggerPlayerDeath();

@@ -866,7 +866,7 @@
             if (dist > range) return;
 
             if (typeof this.player.takeDamage === 'function') {
-                this.player.takeDamage(e.damage);
+                this.player.takeDamage(e.damage, e.pos);
             } else {
                 this.player.hp = (this.player.hp || 100) - e.damage;
             }

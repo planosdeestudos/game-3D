@@ -951,10 +951,32 @@ class Player {
         return out;
     }
 
-    takeDamage(amount) {
+    /** true se `source` (x/z) está na frente do personagem (cone de ±70°). Sem origem = frente. */
+    _isFacing(source) {
+        if (!source) return true;
+        const dx = source.x - this.position.x;
+        const dz = source.z - this.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.01) return true;
+        const fx = Math.sin(this.rotationY), fz = Math.cos(this.rotationY);
+        return (dx * fx + dz * fz) / d > 0.34;
+    }
+
+    /**
+     * Aplica dano. `source` (opcional, {x, z}) é a origem do golpe: com o escudo
+     * erguido, golpes vindos da frente são bloqueados por completo.
+     * Retorna false quando o golpe não causou dano (bloqueado, invencível, esquivado).
+     */
+    takeDamage(amount, source, unblockable) {
         // Invencibilidade ligada = zero dano
         if (this.invincible) return false;
         if (this.invuln > 0) return false;
+        // Escudo erguido (defesa ativa) e golpe de frente: bloqueio total
+        if (!unblockable && this.isBlocking && (this._blockK || 0) > 0.5 && this._isFacing(source)) {
+            this._blockHit = 0.25;
+            if (typeof Sound !== 'undefined') Sound.playHit?.();
+            return false;
+        }
         const sk = this._skillEffects();
         // Dodge
         if (sk.dodgeChance && Math.random() < sk.dodgeChance) {
@@ -966,7 +988,7 @@ class Player {
         if (this.shieldTimer > 0 && this.shieldReduction > 0) {
             mult *= (1 - this.shieldReduction);
         }
-        if (this.isBlocking) { // escudo erguido: bloqueia 70%
+        if (this.isBlocking) { // defesa ativa mas golpe por trás/lateral: só reduz 70%
             mult *= 0.3;
             this._blockHit = 0.25;
         }
