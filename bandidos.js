@@ -76,17 +76,12 @@
     // Spawns em terra firme no Vale Selvagem (evita riacho / água)
     const DEFAULT_BANDIT_SPAWNS = [
         { x:  32, z: -38, type: 'bandit'  },
-        { x:  50, z: -20, type: 'bandit'  },
         { x: -40, z:  48, type: 'bandit'  },
         { x:  60, z:  30, type: 'archer'  },
         { x: -60, z: -35, type: 'archer'  },
         { x:  22, z: -55, type: 'bandit'  },
-        { x: -28, z: -48, type: 'bandit'  },
-        { x:  75, z: -25, type: 'archer'  },
-        { x: -70, z:  25, type: 'bandit'  },
         { x: -15, z:  72, type: 'leader'  },
-        { x:  48, z:  60, type: 'bandit'  },
-        { x: -55, z:  55, type: 'archer'  }
+        { x:  48, z:  60, type: 'bandit'  }
     ];
 
     const _tmpV = new THREE.Vector3();
@@ -269,7 +264,8 @@
         // ===== BRAÇOS =====
         function makeArm(side) {
             const arm = new THREE.Group();
-            arm.position.set(side * 0.42 * s, 1.55 * s, 0);
+            // Ombro: levemente para fora (meio-termo)
+            arm.position.set(side * 0.38 * s, 1.55 * s, 0);
 
             const shoulder = new THREE.Mesh(
                 new THREE.SphereGeometry(0.11 * s, 12, 10),
@@ -626,12 +622,11 @@
                 if (p.leftArm) p.leftArm.rotation.x = walk2 * 0.55;
                 if (p.rightArm) p.rightArm.rotation.x = walk * 0.55;
             } else {
-                // IDLE — respiração leve
-                const breath = Math.sin(t * 0.9) * 0.06;
+                // IDLE estático (sem respiração)
                 if (p.leftLeg) p.leftLeg.rotation.x = 0;
                 if (p.rightLeg) p.rightLeg.rotation.x = 0;
-                if (p.leftArm) p.leftArm.rotation.x = 0.12 + breath;
-                if (p.rightArm) p.rightArm.rotation.x = 0.12 - breath * 0.5;
+                if (p.leftArm) p.leftArm.rotation.x = 0.12;
+                if (p.rightArm) p.rightArm.rotation.x = 0.12;
             }
         }
 

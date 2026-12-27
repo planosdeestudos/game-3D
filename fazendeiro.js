@@ -173,10 +173,12 @@
 
         // ===== PERNAS =====
         // Pivot no quadril: a perna gira a partir do topo, nunca pelo centro.
+        // Offset vertical para que o retângulo invisível fique entre os pés e o chão
+        const footLift = 0.05 * s;
         const legLen = 0.72 * s;
         function makeNPCLeg(side) {
             const leg = new THREE.Group();
-            leg.position.set(side * 0.15 * s, legLen, 0);
+            leg.position.set(side * 0.15 * s, legLen + footLift, 0);
 
             const shin = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.1 * s, 0.09 * s, legLen, 8),
@@ -187,10 +189,10 @@
             leg.add(shin);
 
             const foot = new THREE.Mesh(
-                new THREE.BoxGeometry(0.15 * s, 0.12 * s, 0.26 * s),
+                new THREE.BoxGeometry(0.18 * s, 0.13 * s, 0.30 * s),
                 new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 })
             );
-            foot.position.set(0, -legLen, 0.04 * s);
+            foot.position.set(0, -legLen + 0.075 * s, 0.05 * s);
             leg.add(foot);
             return leg;
         }
@@ -198,6 +200,15 @@
         const leftLeg = makeNPCLeg(-1);
         const rightLeg = makeNPCLeg(1);
         group.add(leftLeg, rightLeg);
+
+        // Retângulo invisível entre os pés e o chão (evita pés afundados)
+        const sole = new THREE.Mesh(
+            new THREE.BoxGeometry(0.48 * s, footLift, 0.34 * s),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        sole.position.y = footLift * 0.5;
+        sole.name = 'npcSole';
+        group.add(sole);
 
         const nameLabel = global.createNPCNameSprite
             ? global.createNPCNameSprite(def.name, def.title)

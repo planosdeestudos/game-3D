@@ -20,7 +20,7 @@
         waterLevel: 0.5,
         treeCount: 110,
         rockCount: 55,
-        boatCount: 6,
+        boatCount: 0,
         villageRadius: 30,
         /**
          * Muro perimetral nas bordas do mapa (substitui as montanhas).
@@ -37,6 +37,9 @@
         // 2.2 rad ≈ nordeste — terreno seco (altura ~3m acima da água).
         gate2Width: 18,
         gate2Angle: 2.2,
+        // Terceiro portão (oeste) → Caverna do Dragão (mapa4)
+        gate3Width: 18,
+        gate3Angle: -Math.PI / 2,
         bound: 145
     };
 
@@ -72,8 +75,8 @@
         // =====================================================================
         getTerrainHeight(x, z) {
             const dist = Math.hypot(x, z);
-            // Área plana da vila (dentro do muro)
-            if (dist < this.cfg.villageRadius) return 1.15;
+            // Área plana da vila (topo do piso de pedra ≈ 1.15+0.04)
+            if (dist < this.cfg.villageRadius) return 1.22;
 
             // Rio sinuoso
             const riverX = x - Math.sin(z * 0.03) * 18;
@@ -175,13 +178,7 @@
             await progress(65, 'Gerando rochas...');
             await this._buildRocks();
 
-            await progress(70, 'Colocando barcos na água...');
-            if (typeof BoatSystem !== 'undefined') {
-                this._boats = new BoatSystem(this.scene, this);
-                await this._boats.build(progress);
-            } else {
-                await this._buildBoats();
-            }
+            // Barcos decorativos removidos
 
             await progress(72, 'Erguendo postes de luz...');
             if (typeof LampPostSystem !== 'undefined') {
@@ -209,17 +206,20 @@
             for (let i = 0; i < pos.count; i++) {
                 const x = pos.getX(i);
                 const z = pos.getZ(i);
-                const y = this.getTerrainHeight(x, z);
+                let y = this.getTerrainHeight(x, z);
+                const distXZ = Math.hypot(x, z);
+                // Enterra o terreno sob a vila para não brigar com o piso de pedra (z-fighting)
+                if (distXZ < this.cfg.villageRadius + 1.5) {
+                    y -= 0.18;
+                }
                 pos.setY(i, y);
 
                 const ci = i * 3;
-                const distXZ = Math.hypot(x, z);
                 if (distXZ < this.cfg.villageRadius) {
-                    // Solo de vila (terra batida / pedra) — base sob o piso de paralelepípedos
-                    const n = Math.sin(x * 0.5 + z * 0.4) * 0.04;
-                    colors[ci] = 0.42 + n;
-                    colors[ci + 1] = 0.36 + n * 0.8;
-                    colors[ci + 2] = 0.28 + n * 0.5;
+                    // Solo escuro sob o piso (quase invisível)
+                    colors[ci] = 0.28;
+                    colors[ci + 1] = 0.24;
+                    colors[ci + 2] = 0.18;
                 } else if (y < 0.85) {
                     // Areia / leito do rio
                     colors[ci] = 0.82; colors[ci + 1] = 0.73; colors[ci + 2] = 0.52;
@@ -507,7 +507,9 @@
                 gateWidth,
                 gateAngle,
                 gate2Width,
-                gate2Angle
+                gate2Angle,
+                gate3Width,
+                gate3Angle
             } = this.cfg;
 
             const segments = Math.max(wallSegments || 64, 80);
@@ -518,6 +520,9 @@
 
             this.cfg.gateHalfAngle = gateHalfAngle;
             this.cfg.gate2HalfAngle = gate2HalfAngle;
+            const gw3 = Math.max(0, gate3Width || 0);
+            const gate3HalfAngle = gw3 > 0.5 ? (gw3 * 0.5) / R : 0;
+            this.cfg.gate3HalfAngle = gate3HalfAngle;
             this.cfg.wallInnerR = R - T * 0.55;
             this.cfg.wallOuterR = R + T * 0.55;
 
@@ -584,11 +589,13 @@
                     let da2 = normAngle(amid - gate2Angle);
                     if (Math.abs(da2) < gate2HalfAngle) return 2;
                 }
+                if (gate3HalfAngle > 0.001 && Math.abs(normAngle(amid - gate3Angle)) < gate3HalfAngle) return 3;
                 return 0;
             };
 
             // Amostrar terreno no anel → topo único alinhado
             let maxGround = -Infinity;
+            let minGround = Infinity;
             const samples = [];
             for (let i = 0; i < segments; i++) {
                 const amid = ((i + 0.5) / segments) * Math.PI * 2;
@@ -597,9 +604,13 @@
                 const z = Math.cos(amid) * R;
                 const gY = this.getTerrainHeight(x, z);
                 samples.push({ i, amid, x, z, gY, inGate: gateId !== 0, gateId });
-                if (!gateId && gY > maxGround) maxGround = gY;
+                if (!gateId) {
+                    if (gY > maxGround) maxGround = gY;
+                    if (gY < minGround) minGround = gY;
+                }
             }
             if (!isFinite(maxGround)) maxGround = 2;
+            if (!isFinite(minGround)) minGround = maxGround;
 
             const crestY = maxGround + H;
             const capY = crestY + 0.22;
@@ -620,11 +631,13 @@
                 block.receiveShadow = true;
                 wallGroup.add(block);
 
+                // Base alinhada em altura fixa (não segue o desnível do terreno)
+                const baseH = 1.35;
                 const base = new THREE.Mesh(
-                    new THREE.BoxGeometry(segLen * 1.02, 1.3, T + 1.5),
+                    new THREE.BoxGeometry(segLen * 1.06, baseH, T + 1.5),
                     trimMat
                 );
-                base.position.set(x, groundY + 0.55, z);
+                base.position.set(x, minGround + baseH * 0.5, z);
                 base.rotation.y = rotY;
                 base.castShadow = true;
                 base.receiveShadow = true;
@@ -686,7 +699,7 @@
                 }
             }
 
-            // Constrói portão (pilares, portas, lintel, tochas)
+            // Constrói portão (pilares, portas, lintel, faixa de pedra acima — sem fresta)
             const buildGate = (gAngle, gHalf, gWidth, opts = {}) => {
                 if (gHalf < 0.001) return;
                 const trim = opts.trimMat || trimMat;
@@ -695,12 +708,21 @@
                 const torchEmissive = opts.torchEmissive || 0xff6600;
                 const labelText = opts.labelText || null;
 
+                const ax = Math.sin(gAngle) * R;
+                const az = Math.cos(gAngle) * R;
+                const gyCenter = this.getTerrainHeight(ax, az);
+
+                // Altura do vão da porta (folhas de madeira)
+                const doorH = Math.min(H * 0.72, Math.max(4.2, crestY - gyCenter - 2.4));
+                const doorTopY = gyCenter + doorH;
+
                 for (const side of [-1, 1]) {
                     const a = gAngle + side * gHalf;
                     const gx = Math.sin(a) * R;
                     const gz = Math.cos(a) * R;
                     const gy = this.getTerrainHeight(gx, gz);
 
+                    // Pilares laterais — sobem até acima do crest
                     const pillarTop = crestY + 3.2;
                     const pillarH = pillarTop - gy + 0.4;
                     const pillar = new THREE.Mesh(
@@ -711,40 +733,77 @@
                     pillar.castShadow = true;
                     wallGroup.add(pillar);
 
-                    const doorH = Math.min(H * 0.85, crestY - gy - 1.2);
+                    // Folhas de madeira — do chão até o lintol (sem fresta em cima)
+                    const leafH = doorH - 0.15;
                     const door = new THREE.Mesh(
-                        new THREE.BoxGeometry(0.35, Math.max(3, doorH), gWidth * 0.32),
+                        new THREE.BoxGeometry(0.4, leafH, gWidth * 0.48),
                         wood
                     );
-                    const openOut = 1.4;
-                    const along = side * (gWidth * 0.18);
+                    // Fechadas, alinhadas ao arco do portão (não abertas para os lados)
+                    const along = side * (gWidth * 0.245);
                     door.position.set(
-                        Math.sin(gAngle) * (R - openOut) + Math.cos(gAngle) * along,
-                        gy + Math.max(3, doorH) * 0.5,
-                        Math.cos(gAngle) * (R - openOut) - Math.sin(gAngle) * along
+                        Math.sin(gAngle) * (R - 0.15) + Math.cos(gAngle) * along,
+                        gyCenter + leafH * 0.5,
+                        Math.cos(gAngle) * (R - 0.15) - Math.sin(gAngle) * along
                     );
-                    door.rotation.y = gAngle + side * 1.15;
+                    door.rotation.y = gAngle;
                     door.castShadow = true;
                     wallGroup.add(door);
+
+                    // Faixas de ferro na porta
+                    const band = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.45, 0.12, gWidth * 0.46),
+                        new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.7 })
+                    );
+                    band.position.set(
+                        Math.sin(gAngle) * (R - 0.05) + Math.cos(gAngle) * along,
+                        gyCenter + leafH * 0.4,
+                        Math.cos(gAngle) * (R - 0.05) - Math.sin(gAngle) * along
+                    );
+                    band.rotation.y = gAngle;
+                    wallGroup.add(band);
 
                     this.colliders.push({
                         x: gx, z: gz, radius: T * 1.25, type: 'wall_pillar'
                     });
                 }
 
-                const ax = Math.sin(gAngle) * R;
-                const az = Math.cos(gAngle) * R;
+                // Lintol logo acima das folhas
                 const lintel = new THREE.Mesh(
-                    new THREE.BoxGeometry(gWidth + 4, 1.1, T * 1.55),
+                    new THREE.BoxGeometry(gWidth + 3.5, 0.9, T * 1.6),
                     trim
                 );
-                lintel.position.set(ax, crestY + 1.0, az);
+                lintel.position.set(ax, doorTopY + 0.35, az);
                 lintel.rotation.y = gAngle;
                 lintel.castShadow = true;
                 wallGroup.add(lintel);
 
+                // Faixa de pedra CONTÍNUA do topo do vão até o crest (fecha a brecha)
+                const topBandH = Math.max(0.5, crestY - doorTopY - 0.2);
+                if (topBandH > 0.2) {
+                    const topBand = new THREE.Mesh(
+                        new THREE.BoxGeometry(gWidth + 2.5, topBandH, T * 1.05),
+                        wallMat
+                    );
+                    topBand.position.set(ax, doorTopY + 0.7 + topBandH * 0.5, az);
+                    topBand.rotation.y = gAngle;
+                    topBand.castShadow = true;
+                    topBand.receiveShadow = true;
+                    wallGroup.add(topBand);
+                }
+
+                // Cap / merlon sobre o portão (alinha com o resto da muralha)
+                const gateCap = new THREE.Mesh(
+                    new THREE.BoxGeometry(gWidth + 4, 0.5, T + 0.8),
+                    trim
+                );
+                gateCap.position.set(ax, capY, az);
+                gateCap.rotation.y = gAngle;
+                gateCap.castShadow = true;
+                wallGroup.add(gateCap);
+
                 for (const side of [-1, 1]) {
-                    const a = gAngle + side * gHalf;
+                    const a = gAngle + side * gHalf * 0.55;
                     const tx = Math.sin(a) * R;
                     const tz = Math.cos(a) * R;
                     const torch = new THREE.Mesh(
@@ -755,7 +814,7 @@
                             emissiveIntensity: 1.0
                         })
                     );
-                    torch.position.set(tx, crestY - 1.2, tz);
+                    torch.position.set(tx, doorTopY + 0.8, tz);
                     wallGroup.add(torch);
                 }
 
@@ -782,7 +841,7 @@
 
             // Portão leste → Vale Selvagem
             buildGate(gateAngle, gateHalfAngle, gw, {
-                labelText: 'VALE SELVAGEM',
+                labelText: this.cfg.gateLabel || 'VALE SELVAGEM',
                 labelColor: '#fbbf24'
             });
 
@@ -794,6 +853,16 @@
                 torchEmissive: 0x7c3aed,
                 labelText: 'CASTELO ABANDONADO',
                 labelColor: '#c4b5fd'
+            });
+
+            // Portão oeste → Caverna do Dragão
+            buildGate(gate3Angle, gate3HalfAngle, gw3, {
+                trimMat: castleTrimMat,
+                woodMat: castleWoodMat,
+                torchColor: 0xff7a22,
+                torchEmissive: 0xff3300,
+                labelText: 'CAVERNA DO DRAGÃO',
+                labelColor: '#ff8a50'
             });
 
             this.scene.add(wallGroup);
@@ -836,7 +905,7 @@
 
                 const s = 0.65 + Math.random() * 0.55;
 
-                _dummy.position.set(rx, ry + 1.4 * s, rz);
+                _dummy.position.set(rx, ry + 1.28 * s, rz); // base no chão (tronco h=2.8)
                 _dummy.scale.set(s, s, s);
                 _dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
                 _dummy.updateMatrix();
@@ -1041,140 +1110,129 @@
 
 
         /** Monta um baú de tesouro detalhado (corpo, tampa, ferragens, fechadura) */
+
+        /** Baú de tesouro estilo madeira antiga (tampa animável) */
         _createTreasureChest(scale = 1) {
             const s = scale;
             const group = new THREE.Group();
             group.name = 'treasure_chest';
 
             const wood = new THREE.MeshStandardMaterial({
-                color: 0x6b3f24, roughness: 0.82, metalness: 0.05
+                color: 0x7a4a1f, roughness: 0.88, metalness: 0.04
             });
             const woodDark = new THREE.MeshStandardMaterial({
-                color: 0x4a2c18, roughness: 0.88, metalness: 0.05
+                color: 0x4e2e12, roughness: 0.9, metalness: 0.04
             });
-            const iron = new THREE.MeshStandardMaterial({
-                color: 0x71717a, roughness: 0.45, metalness: 0.75
+            const woodDeep = new THREE.MeshStandardMaterial({
+                color: 0x2c1808, roughness: 0.92, metalness: 0.02
             });
             const gold = new THREE.MeshStandardMaterial({
-                color: 0xfbbf24, roughness: 0.3, metalness: 0.85,
-                emissive: 0xb45309, emissiveIntensity: 0.25
+                color: 0xc9a03a, roughness: 0.38, metalness: 0.78,
+                emissive: 0x5a4010, emissiveIntensity: 0.15
+            });
+            const goldDark = new THREE.MeshStandardMaterial({
+                color: 0x8a6a1c, roughness: 0.45, metalness: 0.7
             });
 
-            // Corpo
-            const body = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.85 * s, 1.05 * s), wood);
-            body.position.y = 0.5 * s;
+            // Corpo principal
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.7 * s, 0.9 * s, 1.1 * s), wood);
+            body.position.y = 0.52 * s;
             body.castShadow = true;
             body.receiveShadow = true;
             group.add(body);
 
-            // Fundo interno (escuro)
+            // Interior escuro
             const inner = new THREE.Mesh(
-                new THREE.BoxGeometry(1.4 * s, 0.15 * s, 0.85 * s),
-                woodDark
+                new THREE.BoxGeometry(1.5 * s, 0.12 * s, 0.9 * s),
+                woodDeep
             );
-            inner.position.y = 0.22 * s;
+            inner.position.y = 0.2 * s;
             group.add(inner);
 
-            // Faixas de ferro horizontais
-            for (const yy of [0.25, 0.55, 0.78]) {
+            // Faixas douradas horizontais (cima e baixo)
+            for (const yy of [0.22, 0.78]) {
                 const band = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.68 * s, 0.08 * s, 1.12 * s),
-                    iron
+                    new THREE.BoxGeometry(1.78 * s, 0.1 * s, 1.18 * s),
+                    gold
                 );
                 band.position.y = yy * s;
                 band.castShadow = true;
                 group.add(band);
             }
-            // Faixas laterais
-            for (const sx of [-0.78, 0.78]) {
-                const side = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.08 * s, 0.85 * s, 1.12 * s),
-                    iron
+            // Correias laterais verticais
+            for (const sx of [-0.72, 0.72]) {
+                const strap = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.12 * s, 0.9 * s, 1.16 * s),
+                    goldDark
                 );
-                side.position.set(sx * s, 0.5 * s, 0);
-                group.add(side);
+                strap.position.set(sx * s, 0.52 * s, 0);
+                group.add(strap);
             }
 
-            // Pés
-            const footGeo = new THREE.BoxGeometry(0.18 * s, 0.14 * s, 0.18 * s);
-            for (const [fx, fz] of [[-0.65, -0.4], [0.65, -0.4], [-0.65, 0.4], [0.65, 0.4]]) {
-                const foot = new THREE.Mesh(footGeo, iron);
-                foot.position.set(fx * s, 0.07 * s, fz * s);
-                foot.castShadow = true;
-                group.add(foot);
+            // Rebites nos cantos da frente
+            const rivetGeo = new THREE.SphereGeometry(0.05 * s, 6, 6);
+            for (const [rx, ry] of [[-0.75, 0.85], [0.75, 0.85], [-0.75, 0.22], [0.75, 0.22]]) {
+                const rivet = new THREE.Mesh(rivetGeo, gold);
+                rivet.position.set(rx * s, ry * s, 0.56 * s);
+                group.add(rivet);
             }
 
-            // Tampa (pivô na borda traseira)
+            // Fechadura
+            const lock = new THREE.Mesh(
+                new THREE.BoxGeometry(0.26 * s, 0.3 * s, 0.1 * s),
+                gold
+            );
+            lock.position.set(0, 0.72 * s, 0.58 * s);
+            lock.castShadow = true;
+            group.add(lock);
+            const keyhole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.035 * s, 0.035 * s, 0.06 * s, 8),
+                woodDeep
+            );
+            keyhole.rotation.x = Math.PI / 2;
+            keyhole.position.set(0, 0.68 * s, 0.64 * s);
+            group.add(keyhole);
+
+            // Tampa com pivô na borda traseira
             const lidPivot = new THREE.Group();
-            lidPivot.position.set(0, 0.92 * s, -0.52 * s);
+            lidPivot.position.set(0, 0.97 * s, -0.55 * s);
             group.add(lidPivot);
 
             const lid = new THREE.Mesh(
-                new THREE.BoxGeometry(1.62 * s, 0.22 * s, 1.08 * s),
+                new THREE.BoxGeometry(1.72 * s, 0.2 * s, 1.12 * s),
                 wood
             );
-            lid.position.set(0, 0.05 * s, 0.52 * s);
+            lid.position.set(0, 0.04 * s, 0.55 * s);
             lid.castShadow = true;
             lidPivot.add(lid);
 
-            // Curvatura da tampa (semi-cilindro visual)
+            // Topo da tampa (leve curva visual)
             const lidTop = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.55 * s, 0.55 * s, 1.55 * s, 10, 1, false, 0, Math.PI),
-                wood
+                new THREE.BoxGeometry(1.68 * s, 0.12 * s, 1.05 * s),
+                woodDark
             );
-            lidTop.rotation.z = Math.PI / 2;
-            lidTop.position.set(0, 0.22 * s, 0.52 * s);
+            lidTop.position.set(0, 0.16 * s, 0.55 * s);
             lidTop.castShadow = true;
             lidPivot.add(lidTop);
 
             // Faixa da tampa
             const lidBand = new THREE.Mesh(
-                new THREE.BoxGeometry(1.7 * s, 0.07 * s, 1.12 * s),
-                iron
+                new THREE.BoxGeometry(1.76 * s, 0.08 * s, 1.16 * s),
+                gold
             );
-            lidBand.position.set(0, 0.08 * s, 0.52 * s);
+            lidBand.position.set(0, 0.08 * s, 0.55 * s);
             lidPivot.add(lidBand);
-
-            // Fechadura dourada
-            const lockPlate = new THREE.Mesh(
-                new THREE.BoxGeometry(0.28 * s, 0.32 * s, 0.08 * s),
-                gold
-            );
-            lockPlate.position.set(0, 0.72 * s, 0.54 * s);
-            lockPlate.castShadow = true;
-            group.add(lockPlate);
-
-            const lockRing = new THREE.Mesh(
-                new THREE.TorusGeometry(0.09 * s, 0.03 * s, 6, 12),
-                gold
-            );
-            lockRing.position.set(0, 0.62 * s, 0.58 * s);
-            group.add(lockRing);
-
-            // Brilho mágico suave em cima
-            const glow = new THREE.Mesh(
-                new THREE.SphereGeometry(0.2 * s, 8, 6),
-                new THREE.MeshStandardMaterial({
-                    color: 0xfde68a,
-                    emissive: 0xf59e0b,
-                    emissiveIntensity: 0.6,
-                    transparent: true,
-                    opacity: 0.55
-                })
-            );
-            glow.position.set(0, 1.25 * s, 0);
-            group.add(glow);
 
             group.userData = {
                 type: 'chest',
                 opened: false,
                 lidPivot,
-                glow,
                 goldMat: gold,
                 baseY: 0
             };
             return group;
         }
+
 
         /**
          * Erva medicinal detalhada: caule, folhas lanceoladas, flores

@@ -283,12 +283,7 @@
             walls.receiveShadow = true;
             group.add(walls);
 
-            // Vigas fachada
-            for (const yy of [1.0 * s, 2.0 * s, 3.0 * s]) {
-                const beam = new THREE.Mesh(new THREE.BoxGeometry(w + 0.15, 0.16 * s, 0.2 * s), wood);
-                beam.position.set(0, yy, d * 0.5 + 0.05);
-                group.add(beam);
-            }
+            // Sem vigas pequenas na fachada (bloqueavam janelas/placa)
 
             // Telhado
             if (def.style === 'merchant') {
@@ -310,14 +305,11 @@
                     post.position.set(sx * (w * 0.45), 0.4 * s + (wallH + 0.6 * s) * 0.5, d * 0.55);
                     group.add(post);
                 }
-            } else if (def.style === 'elder') {
-                const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.72, 2.4 * s, 6), roofMat);
-                roof.position.y = 0.4 * s + wallH + 1.0 * s;
-                roof.castShadow = true;
-                group.add(roof);
             } else {
-                const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, 2.2 * s, 4), roofMat);
-                roof.position.y = 0.4 * s + wallH + 0.95 * s;
+                // Telhado piramidal (mesmo formato em todas as lojas, inclusive Ancião)
+                const roofH = def.style === 'elder' ? 2.6 * s : 2.2 * s;
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, roofH, 4), roofMat);
+                roof.position.y = 0.4 * s + wallH + (def.style === 'elder' ? 1.15 * s : 0.95 * s);
                 roof.rotation.y = Math.PI / 4;
                 roof.castShadow = true;
                 group.add(roof);
@@ -329,7 +321,7 @@
                     new THREE.BoxGeometry(0.9 * s, 2.4 * s, 0.9 * s),
                     stone
                 );
-                chimney.position.set(-w * 0.28, 0.4 * s + wallH + 1.0 * s, -d * 0.2);
+                chimney.position.set(-w * 0.28, 0.4 * s + wallH + 1.05 * s, -d * 0.2);
                 chimney.castShadow = true;
                 group.add(chimney);
             }
@@ -392,7 +384,8 @@
                 new THREE.PlaneGeometry(2.6 * s, 0.52 * s),
                 new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
             );
-            label.position.set(0, 3.15 * s, d * 0.5 + 0.15);
+            // Placa um pouco mais baixa, à frente da fachada
+            label.position.set(0, 3.05 * s, d * 0.5 + 0.28);
             group.add(label);
             this._label = label;
 

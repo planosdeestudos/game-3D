@@ -56,21 +56,24 @@
             icon: 'fa-gavel',
             defaultDuration: 0.45,
             defaultRange: 3.4,
-            hold: { pos: [0.05, -0.92, 0.10], rot: [Math.PI / 2.5, 0, -0.12], scale: 1 }
+            // Empunhadura na mão (y≈-1.05), maça vertical apontando para cima
+            hold: { pos: [0.04, -1.02, 0.12], rot: [Math.PI / 2.15, 0.05, -0.1], scale: 1 }
         },
         spear: {
             label: 'Lança',
             icon: 'fa-staff',
             defaultDuration: 0.36,
             defaultRange: 4.8,
-            hold: { pos: [0.02, -0.7, 0.05], rot: [Math.PI / 2.2, 0, 0], scale: 1 }
+            // Empunhadura alinhada com a mão (y≈-1.0) e lança apontando para frente
+            hold: { pos: [0.04, -1.02, 0.10], rot: [Math.PI / 2.05, 0.05, -0.08], scale: 1 }
         },
         dagger: {
             label: 'Adaga',
             icon: 'fa-knife',
             defaultDuration: 0.22,
             defaultRange: 2.6,
-            hold: { pos: [0.06, -0.55, 0.14], rot: [Math.PI / 2.5, 0, -0.25], scale: 0.85 }
+            // Na mão (não no antebraço)
+            hold: { pos: [0.05, -1.02, 0.14], rot: [Math.PI / 2.2, 0.08, -0.2], scale: 0.9 }
         },
         magical: {
             label: 'Arma Mágica',
@@ -933,79 +936,94 @@
 
     // ─── MESH BUILDERS ───────────────────────────────────────
 
-    function _buildSwordMesh(def, c) {
-        const mats = _stdMats(c);
-        const group = new THREE.Group();
-        const isGreat = def.category === 'greatsword';
-        const bladeLen = isGreat ? 2.35 : (def.style === 'knight' || def.style === 'crystal' || def.style === 'royal' ? 1.95 : 1.7);
-        const bladeW = isGreat ? 0.11 : 0.07;
-        const bladeD = isGreat ? 0.28 : 0.2;
-
-        // Lâmina: largura em X (alinha com o guarda), espessura em Z
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(bladeD, bladeLen, bladeW), mats.blade);
-        blade.position.y = 0.15 + bladeLen * 0.5;
-        blade.castShadow = true;
-        group.add(blade);
-
-        const fuller = new THREE.Mesh(
-            new THREE.BoxGeometry(bladeD * 0.35, bladeLen * 0.85, bladeW + 0.02),
-            new THREE.MeshStandardMaterial({
-                color: c.blade, metalness: 0.95, roughness: 0.15,
-                emissive: c.emissive, emissiveIntensity: c.emi * 0.5
-            })
-        );
-        fuller.position.y = blade.position.y;
-        group.add(fuller);
-
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(bladeD * 0.45, 0.32, 4), mats.blade);
-        tip.position.y = 0.15 + bladeLen + 0.12;
-        tip.rotation.y = Math.PI / 4;
-        tip.castShadow = true;
-        group.add(tip);
-
-        const guardW = (def.style === 'shadow' || def.style === 'flame' || isGreat) ? 0.58 : 0.48;
-        const guard = new THREE.Mesh(new THREE.BoxGeometry(guardW, 0.09, 0.16), mats.guard);
-        guard.position.y = 0.12;
-        guard.castShadow = true;
-        group.add(guard);
-
-        for (const sx of [-1, 1]) {
-            const wing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.12), mats.guard);
-            wing.position.set(sx * guardW * 0.45, 0.14, 0);
-            wing.rotation.z = sx * 0.4;
-            group.add(wing);
-        }
-
-        const hiltH = isGreat ? 0.48 : 0.38;
-        const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.052, hiltH, 8), mats.hilt);
-        hilt.position.y = -hiltH * 0.25;
-        group.add(hilt);
-
-        for (const yy of [-0.02, -0.14, -0.24]) {
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12), mats.guard);
-            ring.rotation.x = Math.PI / 2;
-            ring.position.y = yy;
-            group.add(ring);
-        }
-
-        const pommel = new THREE.Mesh(new THREE.SphereGeometry(isGreat ? 0.1 : 0.08, 10, 8), mats.guard);
-        pommel.position.y = isGreat ? -0.4 : -0.32;
-        group.add(pommel);
-
-        if (c.emi > 0) {
-            const aura = new THREE.Mesh(
-                new THREE.BoxGeometry(bladeD + 0.05, bladeLen * 0.9, 0.05),
-                new THREE.MeshStandardMaterial({
-                    color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.8,
-                    transparent: true, opacity: 0.35, depthWrite: false
-                })
-            );
-            aura.position.y = blade.position.y;
-            group.add(aura);
-            group.userData.aura = aura;
-        }
-        return group;
+    // ─── MODELOS VARIADOS: perfil da lâmina, guarda, pomo e cabeças próprias de cada arma ───
+    const _V = THREE.Vector3, _UP = new THREE.Vector3(0, 1, 0);
+    function _part(g, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m;
     }
+    function _spike(g, mat, dir, dist, r, h, seg = 5) {
+        const d = dir.clone().normalize(), m = _part(g, new THREE.ConeGeometry(r, h, seg), mat);
+        m.position.copy(d).multiplyScalar(dist + h / 2); m.quaternion.setFromUnitVectors(_UP, d); return m;
+    }
+    function _glow(c, op) {
+        return new THREE.MeshStandardMaterial({ color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.3, transparent: !!op, opacity: op || 1, depthWrite: !op });
+    }
+    // [fração do comprimento, meia-largura relativa]; o último ponto é a ponta
+    const PROFILES = {
+        str: [[0, 1], [0.88, 1], [1, 0]], broad: [[0, 1.1], [0.55, 1.25], [0.9, 1], [1, 0]],
+        leaf: [[0, 0.7], [0.4, 1.25], [0.8, 0.8], [1, 0]], scim: [[0, 0.6], [0.65, 1.2], [0.9, 1.1], [1, 0]],
+        kat: [[0, 0.8], [0.9, 0.8], [0.97, 0.5], [1, 0]], rap: [[0, 0.5], [0.95, 0.3], [1, 0]],
+        wave: [[0, 1], [0.15, 1.35], [0.3, 0.9], [0.45, 1.35], [0.6, 0.9], [0.75, 1.3], [0.9, 0.8], [1, 0]],
+        jag: [[0, 0.8], [0.25, 1.3], [0.4, 0.8], [0.6, 1.2], [0.8, 0.6], [1, 0]],
+        cleav: [[0, 1.2], [0.85, 1.3], [0.97, 0.6], [1, 0]]
+    };
+    function _bladeGeo(len, w, t, prof, curve) {
+        const R = PROFILES[prof].map(([f, k]) => [w * k, len * f]), cx = y => curve * len * Math.pow(y / len, 2);
+        const sh = new THREE.Shape(); sh.moveTo(-R[0][0], 0);
+        R.forEach(([x, y]) => sh.lineTo(x + cx(y), y));
+        for (let i = R.length - 1; i >= 0; i--) sh.lineTo(-R[i][0] + cx(R[i][1]), R[i][1]);
+        const geo = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false });
+        geo.translate(0, 0, -t / 2); return geo;
+    }
+    function _guard(g, kind, gw, m, y) {
+        const add = (geo, x, yy, z, rx, ry, rz) => _part(g, geo, m.guard, x, y + yy, z, rx, ry, rz);
+        if (kind === 'disc') add(new THREE.CylinderGeometry(gw * 0.42, gw * 0.42, 0.05, 16), 0, 0, 0);
+        else if (kind === 'cup') {
+            add(new THREE.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.02, 0);
+            add(new THREE.TorusGeometry(0.2, 0.02, 6, 16), 0, 0.02, 0, Math.PI / 2);
+        } else {
+            add(new THREE.BoxGeometry(kind === 'claw' ? gw * 0.5 : gw, 0.09, 0.16), 0, 0, 0);
+            for (const sx of [-1, 1]) {
+                if (kind === 'wing') add(new THREE.BoxGeometry(0.14, 0.1, 0.14), sx * gw / 2, 0.07, 0, 0, 0, sx * 0.7);
+                if (kind === 'curve') add(new THREE.TorusGeometry(0.13, 0.03, 6, 10, Math.PI), sx * gw * 0.4, 0.06, 0, 0, 0, -sx * Math.PI / 2);
+                if (kind === 'claw') {
+                    add(new THREE.ConeGeometry(0.05, 0.38, 5), sx * gw * 0.38, 0.17, 0, 0, 0, -sx * 0.5);
+                    add(new THREE.ConeGeometry(0.04, 0.22, 5), sx * gw * 0.3, -0.12, 0, 0, 0, sx * 2.6);
+                }
+            }
+        }
+    }
+    function _pommel(g, kind, y, m, c, s) {
+        if (kind === 'disc') _part(g, new THREE.CylinderGeometry(0.1 * s, 0.1 * s, 0.05, 12), m.guard, 0, y);
+        else if (kind === 'spike') _part(g, new THREE.ConeGeometry(0.06 * s, 0.22, 5), m.guard, 0, y - 0.08, 0, Math.PI);
+        else if (kind === 'gem') _part(g, new THREE.OctahedronGeometry(0.09 * s), _glow(c), 0, y);
+        else if (kind === 'ring') _part(g, new THREE.TorusGeometry(0.075 * s, 0.02, 6, 12), m.guard, 0, y, 0, 0, Math.PI / 2);
+        else _part(g, new THREE.SphereGeometry(0.08 * s, 10, 8), m.guard, 0, y);
+    }
+    // id: [comprimento, largura, perfil, curvatura, guarda, pomo]
+    const BLADES = {
+        sword_iron: [1.7, 0.1, 'str', 0, 'cross', 'ball'], sword_steel: [1.85, 0.09, 'kat', 0.12, 'disc', 'ring'],
+        sword_knight: [1.95, 0.11, 'broad', 0, 'wing', 'gem'], sword_flame: [1.8, 0.11, 'wave', 0, 'claw', 'spike'],
+        sword_shadow: [1.75, 0.1, 'jag', 0.05, 'curve', 'spike'], sword_crystal: [1.95, 0.12, 'jag', 0, 'claw', 'gem'],
+        sword_rusty: [1.5, 0.1, 'cleav', 0, 'cross', 'ball'], sword_reinforced: [1.75, 0.12, 'broad', 0, 'disc', 'disc'],
+        sword_elite_knight: [2.0, 0.1, 'str', 0, 'wing', 'disc'], sword_royal: [2.0, 0.065, 'rap', 0, 'cup', 'gem'],
+        greatsword_iron: [2.35, 0.17, 'broad', 0, 'cross', 'ring'], greatsword_steel: [2.4, 0.15, 'str', 0, 'wing', 'disc'],
+        greatsword_crystal: [2.5, 0.18, 'jag', 0, 'claw', 'gem'], explorer_short_sword: [1.35, 0.11, 'leaf', 0, 'curve', 'ring'],
+        explorer_compass_blade: [1.7, 0.1, 'scim', 0.14, 'disc', 'gem'], defender_sword: [1.8, 0.12, 'leaf', 0, 'disc', 'ball'],
+        defender_royal_greatsword: [2.4, 0.17, 'cleav', 0, 'wing', 'gem'],
+        dagger_iron: [0.75, 0.06, 'str', 0, 'cross', 'ball'], dagger_hunter: [0.85, 0.065, 'kat', 0.18, 'disc', 'ring'],
+        dagger_assassin: [0.9, 0.055, 'wave', 0, 'curve', 'spike'], dagger_elite: [0.8, 0.07, 'leaf', 0, 'wing', 'gem'],
+        dagger_shadow: [0.85, 0.065, 'jag', 0.06, 'claw', 'spike'], dagger_phantom: [0.95, 0.04, 'rap', 0, 'cup', 'ring'],
+        dagger_crystal: [0.8, 0.075, 'jag', 0, 'claw', 'gem'], explorer_dagger: [0.7, 0.07, 'scim', 0.16, 'disc', 'disc']
+    };
+    function _buildSwordMesh(def, c) {
+        const m = _stdMats(c), g = new THREE.Group();
+        const [len, w, prof, curve, guard, pom] = BLADES[def.id] || BLADES.sword_iron;
+        const big = len > 2.2, hl = len < 1 ? 0.26 : big ? 0.55 : 0.4, t = big ? 0.07 : len < 1 ? 0.04 : 0.05;
+        _part(g, _bladeGeo(len, w, t, prof, curve), m.blade, 0, 0.12);
+        const ridge = _part(g, _bladeGeo(len * 0.82, w * 0.28, t * 1.6, 'str', curve * 0.7), new THREE.MeshStandardMaterial({ color: c.blade, metalness: 0.95, roughness: 0.12, emissive: c.emissive, emissiveIntensity: c.emi * 0.6 }), 0, 0.2);
+        _guard(g, guard, 0.3 + w * 2.5, m, 0.1);
+        _part(g, new THREE.CylinderGeometry(0.045, 0.05, hl, 8), m.hilt, 0, 0.1 - hl / 2);
+        for (let i = 1; i <= 3; i++) _part(g, new THREE.TorusGeometry(0.053, 0.011, 6, 12), m.guard, 0, 0.1 - hl * i / 4, 0, Math.PI / 2);
+        _pommel(g, pom, 0.1 - hl - 0.04, m, c, big ? 1.25 : 1);
+        if (c.emi > 0) {
+            const aura = _part(g, _bladeGeo(len, w * 1.15, t * 2.2, prof, curve), _glow(c, 0.3), 0, 0.12);
+            aura.castShadow = false; g.userData.aura = aura;
+        }
+        return g;
+    }
+    function _buildDaggerMesh(def, c) { return _buildSwordMesh(def, c); }
 
     function _buildAxeMesh(def, c) {
         // Roteia para diferentes variações de machado baseado no estilo
@@ -1522,204 +1540,57 @@
         return group;
     }
 
+    const HEADS = { hammer_training: 'mallet', hammer_iron: 'block', hammer_steel: 'war', hammer_reinforced: 'maul', hammer_thunder: 'thunder', hammer_titan: 'titan', defender_war_hammer: 'bastion',
+        mace_iron: 'ball', mace_spiked: 'spiked', mace_heavy: 'flange', mace_guardian: 'plate', mace_enchanted: 'orb', mace_crystal: 'crystal', defender_mace: 'flange',
+        spear_wooden: 'wood', spear_iron: 'iron', spear_steel: 'steel', spear_elite: 'elite', spear_crystal: 'crystal', spear_dragon: 'dragon', explorer_hunter_spear: 'hunter' };
+    function _haft(g, from, to, r, m) {
+        _part(g, new THREE.CylinderGeometry(r, r * 1.2, to - from, 8), m.hilt, 0, (from + to) / 2);
+        for (const y of [from + 0.15, (from + to) / 2, to - 0.12]) _part(g, new THREE.TorusGeometry(r * 1.25, 0.012, 6, 10), m.guard, 0, y, 0, Math.PI / 2);
+    }
     function _buildHammerMesh(def, c) {
-        const mats = _stdMats(c);
-        const group = new THREE.Group();
-        const shaftLen = 1.4;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, shaftLen, 8), mats.hilt);
-        shaft.position.y = shaftLen * 0.3;
-        shaft.castShadow = true;
-        group.add(shaft);
-
-        // Heavy head
-        const headW = def.style === 'titan' || def.style === 'thunder' ? 0.55 : 0.42;
-        const head = new THREE.Mesh(
-            new THREE.BoxGeometry(headW, 0.32, 0.32),
-            mats.blade
-        );
-        head.position.set(0, shaftLen * 0.85, 0);
-        head.castShadow = true;
-        group.add(head);
-
-        // Faces
-        for (const sx of [-1, 1]) {
-            const face = new THREE.Mesh(
-                new THREE.BoxGeometry(0.08, 0.28, 0.28),
-                mats.guard
-            );
-            face.position.set(sx * (headW * 0.5 + 0.02), head.position.y, 0);
-            group.add(face);
-        }
-
-        // Top spike / decorative
-        if (def.style === 'thunder' || def.style === 'titan') {
-            const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.25, 6), mats.guard);
-            spike.position.set(0, head.position.y + 0.25, 0);
-            group.add(spike);
-        }
-
-        const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mats.guard);
-        pommel.position.y = -0.18;
-        group.add(pommel);
-
-        if (c.emi > 0) {
-            const aura = new THREE.Mesh(
-                new THREE.BoxGeometry(headW * 0.9, 0.28, 0.04),
-                new THREE.MeshStandardMaterial({
-                    color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.75,
-                    transparent: true, opacity: 0.35, depthWrite: false
-                })
-            );
-            aura.position.copy(head.position);
-            group.add(aura);
-        }
-        return group;
+        const m = _stdMats(c), g = new THREE.Group(), H = 1.2, k = HEADS[def.id] || 'block', B = THREE.BoxGeometry, glow = _glow(c);
+        _haft(g, -0.3, 1.1, 0.05, m);
+        const hd = new THREE.Group(); hd.position.y = H; g.add(hd);
+        const cyl = (r, l, mat, x = 0) => _part(hd, new THREE.CylinderGeometry(r, r, l, 14), mat, x, 0, 0, 0, 0, Math.PI / 2);
+        if (k === 'mallet') { cyl(0.2, 0.5, m.hilt); for (const x of [-0.17, 0.17]) _part(hd, new THREE.TorusGeometry(0.205, 0.025, 6, 14), m.guard, x, 0, 0, 0, Math.PI / 2); }
+        else if (k === 'block') { _part(hd, new B(0.5, 0.34, 0.34), m.blade); for (const x of [-0.27, 0.27]) _part(hd, new B(0.08, 0.4, 0.4), m.guard, x); _spike(hd, m.guard, new _V(0, 1, 0), 0.17, 0.06, 0.2); }
+        else if (k === 'war') { _part(hd, new B(0.3, 0.3, 0.36), m.blade); cyl(0.2, 0.08, m.guard, 0.2); _spike(hd, m.blade, new _V(-1, 0, 0), 0.15, 0.07, 0.4, 4); _spike(hd, m.guard, new _V(0, 1, 0), 0.15, 0.06, 0.3, 4); }
+        else if (k === 'maul') { _part(hd, new B(0.64, 0.38, 0.38), m.blade); for (const y of [-0.12, 0.12]) _part(hd, new B(0.66, 0.05, 0.4), m.guard, 0, y); for (const x of [-0.24, 0.24]) for (const z of [-0.2, 0.2]) _part(hd, new THREE.SphereGeometry(0.04, 6, 5), m.guard, x, 0, z); }
+        else if (k === 'thunder') { cyl(0.2, 0.6, m.blade); for (const sx of [-1, 1]) _spike(hd, glow, new _V(sx, 0, 0), 0.3, 0.12, 0.22, 6); for (let i = 0; i < 3; i++) _part(hd, new B(0.05, 0.14, 0.02), glow, 0.08 * (i % 2 ? 1 : -1), 0.12 - i * 0.12, 0.21, 0, 0, i % 2 ? 0.6 : -0.6); _spike(hd, glow, new _V(0, 1, 0), 0.2, 0.05, 0.45, 4); }
+        else if (k === 'titan') { _part(hd, new B(0.85, 0.5, 0.5), m.blade); for (const y of [-0.3, 0.3]) _part(hd, new B(0.95, 0.12, 0.58), m.guard, 0, y); for (const sx of [-1, 1]) _spike(hd, m.guard, new _V(sx, 0, 0), 0.43, 0.14, 0.3, 4); _part(hd, new THREE.OctahedronGeometry(0.1), glow, 0, 0, 0.27); }
+        else { for (const x of [-0.26, 0.26]) cyl(0.27, 0.1, m.guard, x); cyl(0.2, 0.42, m.blade); _part(hd, new THREE.TorusGeometry(0.27, 0.025, 6, 16), glow, 0.3, 0, 0, 0, Math.PI / 2); _spike(hd, m.blade, new _V(0, 1, 0), 0.2, 0.07, 0.3); }
+        return g;
     }
-
     function _buildMaceMesh(def, c) {
-        const mats = _stdMats(c);
-        const group = new THREE.Group();
-        const shaftLen = 1.35;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, shaftLen, 8), mats.hilt);
-        shaft.position.y = shaftLen * 0.3;
-        shaft.castShadow = true;
-        group.add(shaft);
-
-        // Rounded head
-        const headR = def.style === 'crystal' || def.style === 'enchanted' ? 0.22 : 0.18;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 12, 10), mats.blade);
-        head.position.y = shaftLen * 0.85;
-        head.castShadow = true;
-        group.add(head);
-
-        // Spikes
-        if (def.style === 'spiked' || def.style === 'heavy' || def.id === 'mace_spiked' || def.id === 'mace_heavy') {
-            for (let i = 0; i < 8; i++) {
-                const a = (i / 8) * Math.PI * 2;
-                const sp = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.14, 5), mats.guard);
-                sp.position.set(Math.cos(a) * headR * 0.85, head.position.y + Math.sin(a) * headR * 0.3, Math.sin(a) * headR * 0.85);
-                sp.lookAt(head.position);
-                group.add(sp);
-            }
-        }
-
-        // Bands
-        const band = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.95, 0.025, 6, 16), mats.guard);
-        band.rotation.x = Math.PI / 2;
-        band.position.y = head.position.y;
-        group.add(band);
-
-        const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), mats.guard);
-        pommel.position.y = -0.16;
-        group.add(pommel);
-
-        if (c.emi > 0) {
-            const aura = new THREE.Mesh(
-                new THREE.SphereGeometry(headR * 1.15, 10, 8),
-                new THREE.MeshStandardMaterial({
-                    color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.6,
-                    transparent: true, opacity: 0.25, depthWrite: false
-                })
-            );
-            aura.position.copy(head.position);
-            group.add(aura);
-        }
-        return group;
+        const m = _stdMats(c), g = new THREE.Group(), H = 1.1, k = HEADS[def.id] || 'ball', glow = _glow(c);
+        _haft(g, -0.3, 1.0, 0.04, m);
+        const hd = new THREE.Group(); hd.position.y = H; g.add(hd);
+        const ball = (r, mat) => _part(hd, new THREE.SphereGeometry(r, 12, 10), mat);
+        if (k === 'ball') { ball(0.2, m.blade); _part(hd, new THREE.TorusGeometry(0.2, 0.03, 6, 14), m.guard, 0, 0, 0, Math.PI / 2); _spike(hd, m.guard, new _V(0, 1, 0), 0.19, 0.05, 0.14); }
+        else if (k === 'spiked') { ball(0.18, m.blade); for (const d of [[0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [1, 0.7, 1], [-1, 0.7, 1], [1, 0.7, -1], [-1, 0.7, -1]]) _spike(hd, m.guard, new _V(...d), 0.16, 0.05, 0.22, 4); }
+        else if (k === 'flange') { _part(hd, new THREE.CylinderGeometry(0.1, 0.1, 0.4, 8), m.blade); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; _part(hd, new THREE.BoxGeometry(0.04, 0.34, 0.2), m.guard, Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15, 0, -a); } _spike(hd, m.blade, new _V(0, 1, 0), 0.2, 0.07, 0.2); }
+        else if (k === 'plate') { _part(hd, new THREE.CylinderGeometry(0.3, 0.3, 0.09, 14), m.blade); _part(hd, new THREE.TorusGeometry(0.3, 0.03, 6, 18), m.guard, 0, 0, 0, Math.PI / 2); _part(hd, new THREE.SphereGeometry(0.13, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), glow, 0, 0.04); _spike(hd, m.guard, new _V(0, 1, 0), 0.16, 0.05, 0.2); }
+        else if (k === 'orb') { ball(0.15, glow).position.y = 0.12; _part(hd, new THREE.TorusGeometry(0.2, 0.02, 6, 16), m.guard, 0, 0.12, 0, Math.PI / 2.4, 0.4); for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; _part(hd, new THREE.BoxGeometry(0.04, 0.34, 0.04), m.guard, Math.cos(a) * 0.13, 0.1, Math.sin(a) * 0.13, Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); } }
+        else { _part(hd, new THREE.OctahedronGeometry(0.2), glow, 0, 0.1).scale.y = 1.6; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; _spike(hd, m.blade, new _V(Math.cos(a), -0.4, Math.sin(a)), 0.12, 0.05, 0.22, 4); } }
+        return g;
     }
-
     function _buildSpearMesh(def, c) {
-        const mats = _stdMats(c);
-        const group = new THREE.Group();
-        const shaftLen = 2.6;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, shaftLen, 8), mats.hilt);
-        shaft.position.y = shaftLen * 0.4;
-        shaft.castShadow = true;
-        group.add(shaft);
-
-        // Tip
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.45, 6), mats.blade);
-        tip.position.y = shaftLen * 0.4 + shaftLen * 0.5 + 0.15;
-        tip.castShadow = true;
-        group.add(tip);
-
-        // Crossguard near tip
-        const cross = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.05), mats.guard);
-        cross.position.y = tip.position.y - 0.28;
-        group.add(cross);
-
-        // Decorative bands
-        for (const yy of [0.2, 0.5, 0.9]) {
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 6, 10), mats.guard);
-            ring.rotation.x = Math.PI / 2;
-            ring.position.y = yy;
-            group.add(ring);
-        }
-
-        // Butt
-        const butt = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.12, 6), mats.guard);
-        butt.rotation.x = Math.PI;
-        butt.position.y = -0.1;
-        group.add(butt);
-
-        if (c.emi > 0) {
-            const aura = new THREE.Mesh(
-                new THREE.ConeGeometry(0.09, 0.4, 6),
-                new THREE.MeshStandardMaterial({
-                    color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.7,
-                    transparent: true, opacity: 0.35, depthWrite: false
-                })
-            );
-            aura.position.copy(tip.position);
-            group.add(aura);
-        }
-        return group;
+        const m = _stdMats(c), g = new THREE.Group(), k = HEADS[def.id] || 'iron', glow = _glow(c), T = 1.75;
+        _part(g, new THREE.CylinderGeometry(0.028, 0.034, T + 0.55, 8), m.hilt, 0, (T - 0.55) / 2);
+        _part(g, new THREE.TorusGeometry(0.04, 0.012, 6, 10), m.guard, 0, 0.9, 0, Math.PI / 2);
+        _part(g, new THREE.ConeGeometry(0.04, 0.16, 6), m.guard, 0, -0.63, 0, Math.PI);
+        const blade = (len, w, prof, y = T) => _part(g, _bladeGeo(len, w, 0.04, prof, 0), m.blade, 0, y);
+        const socket = (r = 0.05) => _part(g, new THREE.CylinderGeometry(r * 0.8, r, 0.18, 8), m.guard, 0, T - 0.02);
+        if (k === 'wood') { _part(g, new THREE.ConeGeometry(0.04, 0.45, 6), m.hilt, 0, T + 0.2); for (const y of [T - 0.05, T - 0.12]) _part(g, new THREE.TorusGeometry(0.04, 0.012, 6, 8), m.guard, 0, y, 0, Math.PI / 2); }
+        else if (k === 'iron') { socket(); blade(0.5, 0.09, 'leaf'); }
+        else if (k === 'steel') { socket(); blade(0.62, 0.1, 'broad'); _part(g, new THREE.BoxGeometry(0.3, 0.04, 0.06), m.guard, 0, T + 0.02); }
+        else if (k === 'elite') { socket(0.055); blade(0.8, 0.065, 'rap'); _part(g, new THREE.CylinderGeometry(0.06, 0.02, 0.35, 8), glow, 0, T - 0.2); _part(g, new THREE.TorusGeometry(0.06, 0.015, 6, 10), m.guard, 0, T, 0, Math.PI / 2); }
+        else if (k === 'crystal') { socket(); _part(g, new THREE.OctahedronGeometry(0.12), glow, 0, T + 0.25).scale.y = 2.6; for (const sx of [-1, 1]) _spike(g, glow, new _V(sx, 1.4, 0), 0.0, 0.03, 0.2, 4).position.set(sx * 0.07, T + 0.08, 0); }
+        else if (k === 'dragon') { socket(0.06); blade(0.62, 0.08, 'jag'); for (const sx of [-1, 1]) { _spike(g, m.guard, new _V(sx * 0.9, 1, 0), 0, 0.045, 0.4).position.set(sx * 0.1, T + 0.02, 0); _spike(g, glow, new _V(sx, 0.2, 0), 0, 0.03, 0.2, 4).position.set(sx * 0.1, T - 0.1, 0); } }
+        else { socket(); blade(0.45, 0.08, 'leaf'); for (const sx of [-1, 1]) _spike(g, m.blade, new _V(sx, -0.8, 0), 0, 0.035, 0.2, 4).position.set(sx * 0.06, T + 0.2, 0); }
+        return g;
     }
 
-    function _buildDaggerMesh(def, c) {
-        const mats = _stdMats(c);
-        const group = new THREE.Group();
-        const bladeLen = 0.75;
-
-        // Lâmina: largura em X (alinha com o guarda), espessura em Z
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, bladeLen, 0.05), mats.blade);
-        blade.position.y = 0.1 + bladeLen * 0.5;
-        blade.castShadow = true;
-        group.add(blade);
-
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 4), mats.blade);
-        tip.position.y = 0.1 + bladeLen + 0.06;
-        tip.rotation.y = Math.PI / 4;
-        group.add(tip);
-
-        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.1), mats.guard);
-        guard.position.y = 0.08;
-        group.add(guard);
-
-        const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.28, 8), mats.hilt);
-        hilt.position.y = -0.08;
-        group.add(hilt);
-
-        const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mats.guard);
-        pommel.position.y = -0.24;
-        group.add(pommel);
-
-        if (c.emi > 0) {
-            const aura = new THREE.Mesh(
-                new THREE.BoxGeometry(0.08, bladeLen * 0.85, 0.03),
-                new THREE.MeshStandardMaterial({
-                    color: c.emissive, emissive: c.emissive, emissiveIntensity: 0.7,
-                    transparent: true, opacity: 0.35, depthWrite: false
-                })
-            );
-            aura.position.y = blade.position.y;
-            group.add(aura);
-        }
-        return group;
-    }
-
-    /**
-     * Cria mesh da arma (grupo). Eixo principal ao longo de +Y.
-     */
     function createWeaponMesh(defOrId) {
         const def = typeof defOrId === 'string' ? getWeaponById(defOrId) : (defOrId || getWeaponById('sword_iron'));
         const c = _mats(def.style || 'iron');

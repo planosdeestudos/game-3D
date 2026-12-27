@@ -167,18 +167,11 @@
     const DEFAULT_SPAWNS = [
         { x: 35, z: -45, type: 'goblin' },
         { x: 55, z: -30, type: 'goblin' },
-        { x: 25, z: -60, type: 'goblin' },
         { x: -75, z: -25, type: 'skeleton' },
-        { x: -90, z: -40, type: 'skeleton' },
         { x: 20, z: 55, type: 'shadow' },
         { x: -35, z: 50, type: 'goblin' },
-        { x: 80, z: -15, type: 'skeleton' },
-        { x: -50, z: 45, type: 'goblin' },
         { x: 65, z: 35, type: 'wolf' },
-        { x: 85, z: 25, type: 'wolf' },
         { x: -70, z: 20, type: 'spider' },
-        { x: 95, z: -35, type: 'orc' },
-        { x: -95, z: 55, type: 'dark_mage' },
         { x: 40, z: 75, type: 'troll' }
     ];
 
@@ -250,8 +243,8 @@
             new THREE.SphereGeometry((isShadow ? 0.55 : 0.42) * s, 10, 8),
             matBody
         );
-        torso.position.y = (isShadow ? 1.05 : 1.0) * s;
-        torso.scale.set(1.15, isShadow ? 1.1 : 0.95, 0.9);
+        torso.position.y = (isShadow ? 1.40 : 1.35) * s;
+        torso.scale.set(1.05, isShadow ? 1.15 : 1.05, 0.88);
         torso.castShadow = true;
         group.add(torso);
 
@@ -260,8 +253,8 @@
             new THREE.SphereGeometry(0.32 * s, 8, 6),
             matAccent
         );
-        belly.position.set(0, 0.75 * s, 0.12 * s);
-        belly.scale.set(1.1, 0.85, 0.95);
+        belly.position.set(0, 1.05 * s, 0.10 * s);
+        belly.scale.set(1.0, 0.75, 0.9);
         group.add(belly);
 
         // Espinhos nas costas
@@ -273,7 +266,7 @@
             );
             spike.position.set(
                 (i - (spikeCount - 1) / 2) * 0.12 * s,
-                (1.15 + i * 0.08) * s,
+                (1.50 + i * 0.08) * s,
                 -0.35 * s
             );
             spike.rotation.x = -0.7;
@@ -283,7 +276,7 @@
 
         // --- Cabeça monstruosa (grande, alongada) ---
         const head = new THREE.Group();
-        head.position.y = (isShadow ? 1.75 : 1.65) * s;
+        head.position.y = (isShadow ? 2.15 : 2.05) * s;
 
         const skull = new THREE.Mesh(
             new THREE.SphereGeometry((isGoblin ? 0.38 : 0.32) * s, 10, 8),
@@ -390,8 +383,8 @@
         // --- Braços longos de monstro ---
         function makeArm(side) {
             const arm = new THREE.Group();
-            // Ombros mais baixos e abertos
-            arm.position.set(side * 0.5 * s, 1.25 * s, 0);
+            // Ombro: levemente para fora (meio-termo)
+            arm.position.set(side * 0.42 * s, 1.55 * s, 0);
 
             const upper = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.12 * s, 0.1 * s, 0.55 * s, 6),
@@ -491,43 +484,44 @@
         const right = makeArm(1);
         group.add(left.arm, right.arm);
 
-        // --- Pernas curtas / patas ---
+        // --- Pernas longas (proporção humanóide) ---
+        const footLift = 0.10 * s;
         function makeLeg(side) {
             const leg = new THREE.Group();
-            leg.position.set(side * 0.22 * s, 0.55 * s, 0);
+            leg.position.set(side * 0.18 * s, 1.05 * s + footLift, 0);
 
             const thigh = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.14 * s, 0.12 * s, 0.35 * s, 6),
+                new THREE.CylinderGeometry(0.12 * s, 0.10 * s, 0.55 * s, 8),
                 matAccent
             );
-            thigh.position.y = -0.12 * s;
+            thigh.position.y = -0.22 * s;
             thigh.castShadow = true;
             leg.add(thigh);
 
             const shin = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.1 * s, 0.12 * s, 0.32 * s, 6),
+                new THREE.CylinderGeometry(0.09 * s, 0.10 * s, 0.52 * s, 8),
                 matBody
             );
-            shin.position.y = -0.42 * s;
+            shin.position.y = -0.72 * s;
             shin.castShadow = true;
             leg.add(shin);
 
-            // Pata larga com garras
+            // Pé
             const foot = new THREE.Mesh(
-                new THREE.SphereGeometry(0.14 * s, 6, 5),
+                new THREE.SphereGeometry(0.12 * s, 6, 5),
                 matAccent
             );
-            foot.position.set(0, -0.6 * s, 0.08 * s);
-            foot.scale.set(1.2, 0.55, 1.5);
+            foot.position.set(0, -1.02 * s, 0.12 * s);
+            foot.scale.set(1.1, 0.45, 1.5);
             foot.castShadow = true;
             leg.add(foot);
 
-            for (const fx of [-0.08, 0, 0.08]) {
+            for (const fx of [-0.07, 0, 0.07]) {
                 const toe = new THREE.Mesh(
-                    new THREE.ConeGeometry(0.025 * s, 0.14 * s, 4),
+                    new THREE.ConeGeometry(0.025 * s, 0.12 * s, 4),
                     matClaw
                 );
-                toe.position.set(fx * s, -0.62 * s, 0.22 * s);
+                toe.position.set(fx * s, -1.04 * s, 0.26 * s);
                 toe.rotation.x = Math.PI / 2;
                 leg.add(toe);
             }
@@ -538,6 +532,17 @@
         const leftLeg = makeLeg(-1);
         const rightLeg = makeLeg(1);
         group.add(leftLeg, rightLeg);
+
+        // Retângulo invisível entre os pés e o chão (evita pés afundados)
+        const sole = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6 * s, Math.max(footLift, 0.08), 0.45 * s),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        sole.position.y = footLift * 0.5;
+        sole.name = 'enemySole';
+        group.add(sole);
+        // Garante que o grupo inteiro não “enterre” os pés no terreno
+        group.userData.footLift = footLift;
 
         // Aranha Gigante: abdômen + par extra de pernas traseiras
         if (isSpider) {
@@ -634,7 +639,7 @@
         }
 
         // Barra de vida
-        const barY = (isShadow ? 2.55 : 2.4) * s;
+        const barY = (isShadow ? 3.0 : 2.85) * s;
         const barBg = new THREE.Mesh(
             new THREE.PlaneGeometry(1.2, 0.12),
             new THREE.MeshBasicMaterial({ color: 0x333333, side: THREE.DoubleSide })
@@ -774,21 +779,20 @@
 
             // Bob vertical
             const bob = Math.abs(Math.sin(e.animTime * 2)) * 0.04 * p.scale;
-            p.torso.position.y = 1.0 * p.scale + bob;
-            p.head.position.y = 1.65 * p.scale + bob;
+            p.torso.position.y = 1.35 * p.scale + bob;
+            p.head.position.y = 2.05 * p.scale + bob;
             if (p.tail) p.tail.rotation.y = s * 0.35;
         } else {
-            // IDLE — respiração
-            const breath = Math.sin(e.animTime * 2.2) * 0.03;
+            // IDLE estático (sem respiração)
             p.leftLeg.rotation.x = 0;
             p.rightLeg.rotation.x = 0;
             p.leftArm.rotation.x = 0.25;
             p.rightArm.rotation.x = 0.25;
-            p.leftArm.rotation.z = -0.2;
-            p.rightArm.rotation.z = 0.2;
-            p.torso.position.y = 1.0 * p.scale + breath;
-            p.head.position.y = 1.65 * p.scale + breath * 0.6;
-            if (p.tail) p.tail.rotation.y = Math.sin(e.animTime) * 0.15;
+            p.leftArm.rotation.z = -0.06;
+            p.rightArm.rotation.z = 0.06;
+            p.torso.position.y = 1.35 * p.scale;
+            p.head.position.y = 2.05 * p.scale;
+            if (p.tail) p.tail.rotation.y = 0;
         }
     }
 
@@ -865,7 +869,9 @@
             const y = this.world.getTerrainHeight(x, z);
 
             const parts = createEnemyMesh(def, typeKey);
-            parts.group.position.set(x, y, z);
+            // footLift no mesh + pequeno epsilon para os pés não entrarem no chão
+            const lift = (parts.group.userData && parts.group.userData.footLift) || 0;
+            parts.group.position.set(x, y + Math.max(0.02, lift * 0.2), z);
             parts.group.name = `enemy_${typeKey}_${this._idCounter}`;
             this.scene.add(parts.group);
 
@@ -963,9 +969,16 @@
                 e.pos.x = r.x;
                 e.pos.z = r.z;
             }
-            e.pos.y = this.world.getTerrainHeight(e.pos.x, e.pos.z);
-            e.mesh.position.copy(e.pos);
+            this._snapEnemyToGround(e);
             e.mesh.rotation.y = Math.atan2(_tmpV.x, _tmpV.z);
+        }
+
+        /** Altura do chão + offset do footLift do mesh (evita pés afundados). */
+        _snapEnemyToGround(e) {
+            const h = this.world.getTerrainHeight(e.pos.x, e.pos.z);
+            const lift = (e.mesh && e.mesh.userData && e.mesh.userData.footLift) || 0;
+            e.pos.y = h + Math.max(0.02, lift * 0.25);
+            e.mesh.position.copy(e.pos);
         }
 
         _doAttack(e, playerPos, dt) {
@@ -1000,8 +1013,7 @@
                     e.pos.x = r.x;
                     e.pos.z = r.z;
                 }
-                e.pos.y = this.world.getTerrainHeight(e.pos.x, e.pos.z);
-                e.mesh.position.copy(e.pos);
+                this._snapEnemyToGround(e);
                 e.mesh.rotation.y = Math.atan2(_tmpV.x, _tmpV.z);
             }
         }

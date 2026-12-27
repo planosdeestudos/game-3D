@@ -32,14 +32,28 @@
         const stoneMid = _texMat('stone', 0x5c6675, { roughness: 0.9, metalness: 0.14 });
         const stoneDark = _texMat('stone', 0x3d4450, { roughness: 0.92, metalness: 0.12 });
         const moss = _texMat('moss', 0x4a5c3a, { roughness: 0.95, metalness: 0.05 });
-        const crystal = _mat({
-            color: 0xc4b5fd, roughness: 0.2, metalness: 0.45,
-            emissive: 0x7c3aed, emissiveIntensity: 0.75
+        // Núcleo: dourado em idle (materiais independentes para lerp de alerta)
+        const coreIdleHex = 0xf5c542;
+        const coreAlertHex = 0xff1a1a;
+        const eyeIdleHex = 0xc4b5fd;
+        const eyeAlertHex = 0xff1a1a;
+        const matCore = _mat({
+            color: coreIdleHex, roughness: 0.2, metalness: 0.55,
+            emissive: coreIdleHex, emissiveIntensity: 1.1
         });
-        const crystalDim = _mat({
-            color: 0xa78bfa, roughness: 0.3, metalness: 0.4,
-            emissive: 0x5b21b6, emissiveIntensity: 0.4
+        const matCoreGlow = new THREE.MeshBasicMaterial({
+            color: coreIdleHex, transparent: true, opacity: 0.28, depthWrite: false
         });
+        const matCoreAura = new THREE.MeshBasicMaterial({
+            color: 0xffdd66, transparent: true, opacity: 0.12, depthWrite: false
+        });
+        const matCoreRing = _mat({
+            color: coreIdleHex, roughness: 0.25, metalness: 0.5,
+            emissive: coreIdleHex, emissiveIntensity: 0.7
+        });
+        // Olhos: materiais separados por olho
+        const eyeMats = [];
+        const eyeGlowMats = [];
 
         const shadow = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
@@ -135,21 +149,42 @@
             torso.add(plate);
         }
 
-        // Cristal central no peito
-        const core = shadow(new THREE.Mesh(
+        // ===== NÚCLEO DE ENERGIA (dourado, rotativo) =====
+        const coreGroup = new THREE.Group();
+        coreGroup.name = 'golemEnergyCore';
+        coreGroup.position.set(0, 0.9, 0.52);
+
+        const coreCrystal = shadow(new THREE.Mesh(
             new THREE.OctahedronGeometry(0.18, 0),
-            crystal
+            matCore
         ));
-        core.position.set(0, 0.9, 0.52);
-        core.rotation.z = 0.2;
-        torso.add(core);
+        coreCrystal.name = 'coreCrystal';
+        coreGroup.add(coreCrystal);
+
+        // Anel no plano do peito: buraco apontando para a frente (+Z)
+        // Torus padrão já fica em XY (eixo do furo = Z); não rotacionar em X
         const coreRing = new THREE.Mesh(
-            new THREE.TorusGeometry(0.2, 0.03, 6, 12),
-            crystalDim
+            new THREE.TorusGeometry(0.22, 0.03, 8, 16),
+            matCoreRing
         );
-        coreRing.position.set(0, 0.9, 0.5);
-        coreRing.rotation.y = 0.3;
-        torso.add(coreRing);
+        coreRing.name = 'coreRing';
+        coreGroup.add(coreRing);
+
+        const coreHalo = new THREE.Mesh(
+            new THREE.SphereGeometry(0.26, 10, 8),
+            matCoreGlow
+        );
+        coreHalo.name = 'coreHalo';
+        coreGroup.add(coreHalo);
+
+        const coreAura = new THREE.Mesh(
+            new THREE.SphereGeometry(0.38, 10, 8),
+            matCoreAura
+        );
+        coreAura.name = 'coreAura';
+        coreGroup.add(coreAura);
+
+        torso.add(coreGroup);
 
         // ===== CABEÇA (grupo) =====
         const head = new THREE.Group();
@@ -190,7 +225,7 @@
             head.add(spike);
         }
 
-        // Olhos brilhantes (fendas arredondadas)
+        // Olhos brilhantes (materiais independentes para alerta vermelho)
         for (const sx of [-0.14, 0.14]) {
             const socket = new THREE.Mesh(
                 new THREE.SphereGeometry(0.1, 8, 6),
@@ -200,12 +235,30 @@
             socket.position.set(sx, 0.02, 0.36);
             head.add(socket);
 
+            const matEye = _mat({
+                color: eyeIdleHex, roughness: 0.15, metalness: 0.4,
+                emissive: eyeIdleHex, emissiveIntensity: 1.2
+            });
+            eyeMats.push(matEye);
             const eye = new THREE.Mesh(
                 new THREE.SphereGeometry(0.07, 10, 8),
-                crystal
+                matEye
             );
             eye.position.set(sx, 0.02, 0.4);
+            eye.name = 'golemEye';
             head.add(eye);
+
+            const matEyeGlow = new THREE.MeshBasicMaterial({
+                color: eyeIdleHex, transparent: true, opacity: 0.2, depthWrite: false
+            });
+            eyeGlowMats.push(matEyeGlow);
+            const eyeGlow = new THREE.Mesh(
+                new THREE.SphereGeometry(0.11, 8, 6),
+                matEyeGlow
+            );
+            eyeGlow.position.set(sx, 0.02, 0.38);
+            eyeGlow.name = 'golemEyeGlow';
+            head.add(eyeGlow);
         }
 
         // ===== BRAÇOS (grupos hierárquicos) =====
@@ -293,8 +346,8 @@
             torso.add(blob);
         }
 
-        // Brilho ambiente sutil no cristal
-        const glow = new THREE.PointLight(0xa78bfa, 0.55, 4, 2);
+        // Brilho ambiente sutil no núcleo (dourado)
+        const glow = new THREE.PointLight(0xf5c542, 0.55, 4, 2);
         glow.position.set(0, 0.9, 0.6);
         torso.add(glow);
 
@@ -306,38 +359,123 @@
             rightArm,
             torso,
             head,
-            core
+            coreGroup,
+            coreCrystal,
+            coreRing,
+            coreHalo,
+            coreAura,
+            matCore,
+            matCoreRing,
+            matCoreGlow,
+            matCoreAura,
+            eyeMats,
+            eyeGlowMats,
+            coreIdleHex,
+            coreAlertHex,
+            eyeIdleHex,
+            eyeAlertHex,
+            glowLight: glow
         };
 
         return g;
     }
+
+    // Cores reutilizadas (sem alocar por frame)
+    const _cCoreIdle = new THREE.Color(0xf5c542);
+    const _cCoreAlert = new THREE.Color(0xff1a1a);
+    const _cAuraIdle = new THREE.Color(0xffdd66);
+    const _cEyeIdle = new THREE.Color(0xc4b5fd);
+    const _cEyeAlert = new THREE.Color(0xff1a1a);
 
     function animateGolem(golem, dt, isMoving) {
         const p = golem.parts;
         if (!p) return;
 
         golem.animTime = (golem.animTime || 0) + dt;
+        const t = golem.animTime;
 
-        // Ataque tem prioridade
+        // ----- Estado visual (IDLE / CHASE / ATTACK / DEAD) -----
+        const state = golem.state || 'IDLE';
+        const isAlert = (state === 'CHASE' || state === 'ATTACK');
+        const isCombat = (state === 'ATTACK');
+        const isDead = (state === 'DEAD' || !golem.alive);
+
+        // Velocidade de rotação do núcleo
+        const rotSpeed = isDead ? 0 : (isCombat ? 2.8 : (isAlert ? 2.0 : 1.1));
+        const baseEmissive = isDead ? 0.15 : (isCombat ? 1.6 : (isAlert ? 1.35 : 1.05));
+        const pulseAmp = isDead ? 0 : (isCombat ? 0.45 : (isAlert ? 0.28 : 0.12));
+        const pulseFreq = isCombat ? 5.5 : (isAlert ? 4.0 : 2.2);
+        const pulse = 1 + Math.sin(t * pulseFreq) * pulseAmp;
+
+        // ----- Núcleo de energia (sempre anima, inclusive durante ataque) -----
+        if (p.coreCrystal && !isDead) {
+            p.coreCrystal.rotation.y += rotSpeed * dt;
+            p.coreCrystal.rotation.x += rotSpeed * 0.35 * dt;
+        }
+        if (p.coreRing && !isDead) {
+            p.coreRing.rotation.z += rotSpeed * 0.7 * dt;
+        }
+        if (p.coreHalo) p.coreHalo.scale.setScalar(isDead ? 1 : pulse);
+        if (p.coreAura) p.coreAura.scale.setScalar(isDead ? 1 : (0.95 + (pulse - 1) * 0.6));
+
+        const targetCore = isAlert ? _cCoreAlert : _cCoreIdle;
+        const lerpK = Math.min(1, dt * 4);
+        if (p.matCore) {
+            p.matCore.color.lerp(targetCore, lerpK);
+            p.matCore.emissive.lerp(targetCore, lerpK);
+            p.matCore.emissiveIntensity = isDead ? 0.05 : baseEmissive * pulse;
+        }
+        if (p.matCoreRing) {
+            p.matCoreRing.color.lerp(targetCore, lerpK);
+            p.matCoreRing.emissive.lerp(targetCore, lerpK);
+            p.matCoreRing.emissiveIntensity = isDead ? 0.05 : baseEmissive * 0.65 * pulse;
+        }
+        if (p.matCoreGlow) {
+            p.matCoreGlow.color.lerp(targetCore, lerpK);
+            p.matCoreGlow.opacity = isDead ? 0.04 : (isAlert ? 0.38 * pulse : 0.22 * pulse);
+        }
+        if (p.matCoreAura) {
+            p.matCoreAura.color.lerp(isAlert ? _cCoreAlert : _cAuraIdle, Math.min(1, dt * 3));
+            p.matCoreAura.opacity = isDead ? 0.02 : (isAlert ? 0.2 * pulse : 0.1 * pulse);
+        }
+        if (p.glowLight) {
+            p.glowLight.color.lerp(targetCore, lerpK);
+            p.glowLight.intensity = isDead ? 0.05 : (isAlert ? 0.85 * pulse : 0.55 * pulse);
+        }
+
+        // ----- Olhos -----
+        const targetEye = isAlert ? _cEyeAlert : _cEyeIdle;
+        const eyeIntensity = isDead ? 0.15 : (isCombat ? 2.0 : (isAlert ? 1.7 : 1.2));
+        const eyeGlowOp = isDead ? 0.04 : (isAlert ? 0.35 * pulse : 0.18);
+        if (p.eyeMats) {
+            for (let i = 0; i < p.eyeMats.length; i++) {
+                const m = p.eyeMats[i];
+                m.color.lerp(targetEye, Math.min(1, dt * 5));
+                m.emissive.lerp(targetEye, Math.min(1, dt * 5));
+                m.emissiveIntensity = eyeIntensity * (isAlert ? pulse : 1);
+            }
+        }
+        if (p.eyeGlowMats) {
+            for (let j = 0; j < p.eyeGlowMats.length; j++) {
+                const eg = p.eyeGlowMats[j];
+                eg.color.lerp(targetEye, Math.min(1, dt * 5));
+                eg.opacity = eyeGlowOp;
+            }
+        }
+
+        // ----- Corpo: ataque tem prioridade -----
         if (golem.attackAnim > 0) {
-            const t = 1 - (golem.attackAnim / 0.45);
-            const swing = Math.sin(Math.min(1, t) * Math.PI);
+            const at = 1 - (golem.attackAnim / 0.45);
+            const swing = Math.sin(Math.min(1, at) * Math.PI);
 
-            // Braço direito bate forte para baixo/frente
             p.rightArm.rotation.x = -0.4 - swing * 1.8;
             p.rightArm.rotation.z = 0.15 + swing * 0.5;
             p.leftArm.rotation.x = -0.25;
             p.leftArm.rotation.z = -0.2;
-
-            // Torso inclina e gira um pouco no golpe
             p.torso.rotation.x = -swing * 0.12;
             p.torso.rotation.y = swing * 0.22;
-
-            // Pernas firmes
             p.leftLeg.rotation.x = 0.12;
             p.rightLeg.rotation.x = -0.08;
-
-            // Cabeça olha para frente
             p.head.rotation.x = -swing * 0.08;
             return;
         }
@@ -350,7 +488,7 @@
         p.leftArm.rotation.z = -0.15;
 
         if (isMoving) {
-            // Caminhada pesada de golem (mais lenta e marcada)
+            // Caminhada pesada de golem
             const speed = 6.5;
             golem.animTime += dt * (speed - 1);
             const s = Math.sin(golem.animTime);
@@ -361,24 +499,17 @@
             p.leftArm.rotation.x = -s * 0.4;
             p.rightArm.rotation.x = s * 0.4;
 
-            // Bob vertical pesado
             const bob = Math.abs(s2) * 0.06;
             p.torso.position.y = 1.0 + bob;
             p.head.position.y = 1.7 + bob * 0.5;
         } else {
-            // Idle — respiração lenta e pesada
-            const breath = Math.sin(golem.animTime * 1.8) * 0.035;
+            // Idle
             p.leftLeg.rotation.x = 0;
             p.rightLeg.rotation.x = 0;
             p.leftArm.rotation.x = 0.15;
             p.rightArm.rotation.x = 0.15;
-            p.torso.position.y = 1.0 + breath;
-            p.head.position.y = 1.7 + breath * 0.5;
-
-            // Cristal pulsa levemente
-            if (p.core && p.core.material) {
-                p.core.material.emissiveIntensity = 0.55 + Math.sin(golem.animTime * 2.5) * 0.2;
-            }
+            p.torso.position.y = 1.0;
+            p.head.position.y = 1.7;
         }
     }
 
@@ -466,7 +597,8 @@
                 alive: true,
                 attackAnim: 0,
                 animTime: 0,
-                isMoving: false
+                isMoving: false,
+                state: 'IDLE'
             };
             this.golems.push(golem);
 
@@ -489,19 +621,28 @@
                 if (g.attackAnim > 0) g.attackAnim -= dt;
 
                 if (g.lifetime <= 0 || g.hp <= 0) {
+                    g.state = 'DEAD';
+                    g.alive = false;
+                    animateGolem(g, dt, false);
                     if (game && game.spawnParticles) game.spawnParticles(g.pos, 0x6b7280, 14);
                     this._despawn(g);
                     continue;
                 }
 
-                // Alvo: inimigo mais próximo
+                // Alvo: inimigo mais próximo NO MESMO ANDAR (evita rastrear andares de cima/baixo no Keep)
+                // Espaçamento entre andares do castelo ≈ 10.5; tolera ~4.5 de diferença de Y
+                const SAME_FLOOR_Y = 4.5;
                 let best = null;
                 let bestD = 22;
+                const gY = g.pos.y;
                 for (let j = 0; j < enemies.length; j++) {
                     const e = enemies[j];
                     if (!e || e.alive === false) continue;
                     const ep = e.pos || e.position || (e.mesh && e.mesh.position);
                     if (!ep) continue;
+                    // Ignora inimigos de outros andares / alturas muito diferentes
+                    const ey = (ep.y != null) ? ep.y : (e.mesh && e.mesh.position ? e.mesh.position.y : gY);
+                    if (Math.abs(ey - gY) > SAME_FLOOR_Y) continue;
                     const d = Math.hypot(ep.x - g.pos.x, ep.z - g.pos.z);
                     if (d < bestD) { bestD = d; best = e; }
                 }
@@ -516,6 +657,7 @@
 
                     if (dist > g.attackRange) {
                         // Persegue
+                        g.state = 'CHASE';
                         g.pos.x += (dx / dist) * g.speed * dt;
                         g.pos.z += (dz / dist) * g.speed * dt;
                         if (typeof world.resolveRadius === 'function') {
@@ -528,7 +670,8 @@
                         g.mesh.rotation.y = Math.atan2(dx, dz);
                         isMoving = true;
                     } else {
-                        // Ataca (ainda cola no chão do mapa atual)
+                        // Ataca
+                        g.state = 'ATTACK';
                         g.pos.y = this._terrainY(world, g.pos.x, g.pos.z);
                         g.mesh.position.copy(g.pos);
                         g.mesh.rotation.y = Math.atan2(dx, dz);
@@ -536,7 +679,6 @@
                             g.atkCd = 1.4;
                             g.attackAnim = 0.45;
                             const dmg = g.damage;
-                            // Aplica dano via helpers do player se existir
                             if (this.player && typeof this.player._applySpellDamage === 'function') {
                                 this.player._applySpellDamage(best, dmg, game);
                             } else if (best.hp != null) {
@@ -550,6 +692,7 @@
                         }
                     }
                 } else {
+                    g.state = 'IDLE';
                     // Segue o jogador à distância
                     const px = this.player.position.x;
                     const pz = this.player.position.z;
@@ -591,7 +734,6 @@
             if (game) {
                 push(game.enemyManager && game.enemyManager.enemies);
                 push(game.banditManager && game.banditManager.enemies);
-                if (game.bossManager && game.bossManager.boss) push([game.bossManager.boss]);
             }
             return list;
         }

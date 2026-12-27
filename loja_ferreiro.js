@@ -80,16 +80,9 @@
             walls.receiveShadow = true;
             group.add(walls);
 
-            // Vigas de madeira na fachada
-            for (const yy of [1.2, 2.4, 3.6]) {
-                const beam = new THREE.Mesh(
-                    new THREE.BoxGeometry(7.8, 0.2, 0.25),
-                    wood
-                );
-                beam.position.set(0, yy, 3.25);
-                group.add(beam);
-            }
-            for (const xx of [-3.5, 0, 3.5]) {
+            // Sem vigas na fachada (bloqueavam janelas)
+            // Postes laterais apenas (sem poste no centro da porta)
+            for (const xx of [-3.5, 3.5]) {
                 const post = new THREE.Mesh(
                     new THREE.BoxGeometry(0.25, wallH, 0.25),
                     woodDark
@@ -133,10 +126,10 @@
             group.add(door);
             // Placa "FORJA"
             const sign = new THREE.Mesh(
-                new THREE.BoxGeometry(2.2, 0.7, 0.12),
+                new THREE.BoxGeometry(3.4, 0.7, 0.12),
                 wood
             );
-            sign.position.set(0, 3.5, 3.35);
+            sign.position.set(0, 3.2, 3.55);
             group.add(sign);
             // Anel metálico da porta
             const handle = new THREE.Mesh(
@@ -273,24 +266,24 @@
 
             // Placa de texto (canvas)
             const canvas = document.createElement('canvas');
-            canvas.width = 256;
+            canvas.width = 384;
             canvas.height = 64;
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = 'rgba(40,25,10,0.9)';
-            ctx.fillRect(0, 0, 256, 64);
+            ctx.fillRect(0, 0, 384, 64);
             ctx.strokeStyle = '#d97706';
             ctx.lineWidth = 3;
-            ctx.strokeRect(4, 4, 248, 56);
-            ctx.font = 'bold 28px sans-serif';
+            ctx.strokeRect(4, 4, 376, 56);
+            ctx.font = 'bold 26px sans-serif';
             ctx.fillStyle = '#fbbf24';
             ctx.textAlign = 'center';
-            ctx.fillText('⚒ FORJA DE BORIN', 128, 42);
+            ctx.fillText('⚒ FORJA DE BORIN', 192, 42);
             const tex = new THREE.CanvasTexture(canvas);
             const label = new THREE.Mesh(
-                new THREE.PlaneGeometry(2.4, 0.6),
+                new THREE.PlaneGeometry(3.5, 0.6),
                 new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
             );
-            label.position.set(0, 3.5, 3.42);
+            label.position.set(0, 3.2, 3.62);
             group.add(label);
             this._label = label;
 

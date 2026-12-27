@@ -68,7 +68,8 @@
         /** Chão de pedra/paralelepípedos da vila */
         _createVillageFloor() {
             const radius = 26;
-            const y = this.world.getTerrainHeight(0, 0) + 0.04;
+            // Piso acima do terreno enterrado (evita z-fighting / cor piscando)
+            const y = this.world.getTerrainHeight(0, 0) + 0.01;
 
             // Textura procedural de paralelepípedos
             const size = 256;
@@ -261,12 +262,12 @@
             chimneyTop.position.set(2.0, 7.4, -1.2);
             group.add(chimneyTop);
 
-            // Viga decorativa na fachada
+            // Viga decorativa acima da porta (não atravessa a porta)
             const beam = new THREE.Mesh(
                 new THREE.BoxGeometry(7.0, 0.25, 0.2),
                 m.wood
             );
-            beam.position.set(0, 3.5, 3.6);
+            beam.position.set(0, 4.0, 3.6);
             group.add(beam);
 
             // Escala para caber dentro da cerca da vila
@@ -430,36 +431,40 @@
             water.position.y = 0.35;
             group.add(water);
 
-            // Postes de madeira robustos
+            // Postes do chão até a viga (fora do poço)
             const postMat = m.woodDark;
-            for (const sx of [-1.25, 1.25]) {
+            const postH = 3.8;
+            const postX = 2.4;
+            for (const sx of [-postX, postX]) {
                 const post = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.12, 0.14, 2.8, 8),
+                    new THREE.CylinderGeometry(0.13, 0.16, postH, 8),
                     postMat
                 );
-                post.position.set(sx, 2.0, 0);
+                // Base toca o chão (y = postH/2)
+                post.position.set(sx, postH * 0.5, 0);
                 post.castShadow = true;
                 group.add(post);
             }
 
-            // Viga transversal
+            // Viga transversal no topo dos postes
+            const beamY = postH;
             const beam = new THREE.Mesh(
-                new THREE.BoxGeometry(2.7, 0.18, 0.18),
+                new THREE.BoxGeometry(postX * 2 + 0.5, 0.22, 0.22),
                 postMat
             );
-            beam.position.set(0, 3.35, 0);
+            beam.position.set(0, beamY, 0);
             beam.castShadow = true;
             group.add(beam);
 
-            // Corda (cilindro fino)
+            // Corda
             const rope = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.025, 0.025, 1.6, 6),
+                new THREE.CylinderGeometry(0.025, 0.025, 1.9, 6),
                 new THREE.MeshStandardMaterial({ color: 0xc4a574, roughness: 0.95 })
             );
-            rope.position.set(0, 2.5, 0);
+            rope.position.set(0, beamY - 0.95, 0);
             group.add(rope);
 
-            // Balde de madeira
+            // Balde
             const bucket = new THREE.Group();
             const bucketBody = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.22, 0.18, 0.38, 10, 1, true),
@@ -467,7 +472,6 @@
             );
             bucketBody.castShadow = true;
             bucket.add(bucketBody);
-
             const bucketBottom = new THREE.Mesh(
                 new THREE.CircleGeometry(0.18, 10),
                 m.woodDark
@@ -475,8 +479,6 @@
             bucketBottom.rotation.x = Math.PI / 2;
             bucketBottom.position.y = -0.19;
             bucket.add(bucketBottom);
-
-            // Alça do balde
             const handle = new THREE.Mesh(
                 new THREE.TorusGeometry(0.2, 0.025, 6, 12, Math.PI),
                 new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.6, roughness: 0.4 })
@@ -484,32 +486,29 @@
             handle.rotation.x = Math.PI / 2;
             handle.position.y = 0.2;
             bucket.add(handle);
-
-            bucket.position.set(0, 1.55, 0);
+            bucket.position.set(0, beamY - 1.85, 0);
             group.add(bucket);
 
-            // Telhado de madeira (pirâmide baixa)
+            // Telhado maior apoiado na viga (toca os postes)
             const roofGroup = new THREE.Group();
             const roof = new THREE.Mesh(
-                new THREE.ConeGeometry(2.4, 1.1, 4),
+                new THREE.ConeGeometry(3.2, 1.4, 4),
                 m.roofDark
             );
             roof.position.y = 0.55;
             roof.rotation.y = Math.PI / 4;
             roof.castShadow = true;
             roofGroup.add(roof);
-
-            // Forro interno do telhado
             const underRoof = new THREE.Mesh(
-                new THREE.ConeGeometry(2.25, 1.0, 4),
+                new THREE.ConeGeometry(3.0, 1.25, 4),
                 m.wood
             );
             underRoof.position.y = 0.48;
             underRoof.rotation.y = Math.PI / 4;
             underRoof.scale.set(1, 0.92, 1);
             roofGroup.add(underRoof);
-
-            roofGroup.position.y = 3.55;
+            // Base do telhado assenta sobre a viga
+            roofGroup.position.y = beamY + 0.05;
             group.add(roofGroup);
 
             this.scene.add(group);

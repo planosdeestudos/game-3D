@@ -35,24 +35,24 @@
             id: 'defensor',
             name: 'Defensor',
             title: 'Guardião de Aço',
-            desc: 'Elmo fechado, placas azuis e escudo real.',
+            desc: 'Armadura ônix com detalhes índigo e bronze.',
             icon: 'fa-shield-halved',
             colors: {
                 skin: 0xe8b896,
                 skinDark: 0xc9956c,
                 hair: 0x0f172a,
-                eyeIris: 0x7dd3fc,
-                armor: 0x1e3a8a,
-                armorDark: 0x0c1e3d,
-                gold: 0xcbd5e1,
-                cloth: 0x1d4ed8,
-                clothDark: 0x1e3a8a,
-                leather: 0x334155,
-                cape: 0x172554,
+                eyeIris: 0x67e8f9,
+                armor: 0x12121a,
+                armorDark: 0x07070c,
+                gold: 0xc9a227,
+                cloth: 0x1e1b4b,
+                clothDark: 0x0f0c29,
+                leather: 0x1c1917,
+                cape: 0x07070c,
                 mouth: 0x7f1d1d
             },
             extras: 'defensor',
-            accent: '#38bdf8'
+            accent: '#67e8f9'
         },
         {
             id: 'explorador',
@@ -244,194 +244,219 @@
 
     // ─── DEFENSOR ────────────────────────────────────────────
     function _buildDefensorExtras(player) {
-        const g = new THREE.Group();
-        g.name = 'skin_extras';
+        // Peças anexadas ao torso/cabeça/braços para acompanhar animação de ataque
+        const torsoG = new THREE.Group();
+        torsoG.name = 'skin_extras';
+        const headG = new THREE.Group();
+        headG.name = 'skin_extras';
+        const armLG = new THREE.Group();
+        armLG.name = 'skin_extras';
+        const armRG = new THREE.Group();
+        armRG.name = 'skin_extras';
+        const legLG = new THREE.Group();
+        legLG.name = 'skin_extras';
+        const legRG = new THREE.Group();
+        legRG.name = 'skin_extras';
 
-        const steel = _own(_mat({ color: 0xb0bec8, metalness: 0.88, roughness: 0.22 }));
-        const steelDark = _own(_mat({ color: 0x455a64, metalness: 0.8, roughness: 0.3 }));
-        const azure = _own(_mat({ color: 0x1d4ed8, metalness: 0.45, roughness: 0.35, emissive: 0x1e3a8a, emissiveIntensity: 0.15 }));
-        const silver = _own(_mat({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }));
+        const black = _own(_mat({ color: 0x12121a, metalness: 0.9, roughness: 0.26 }));
+        const blackDeep = _own(_mat({ color: 0x07070c, metalness: 0.85, roughness: 0.32 }));
+        const indigo = _own(_mat({
+            color: 0x312e81, metalness: 0.55, roughness: 0.35,
+            emissive: 0x1e1b4b, emissiveIntensity: 0.25
+        }));
+        const bronze = _own(_mat({ color: 0xc9a227, metalness: 0.85, roughness: 0.28 }));
+        const accent = _own(_mat({
+            color: 0x22d3ee, metalness: 0.5, roughness: 0.25,
+            emissive: 0x0891b2, emissiveIntensity: 0.35
+        }));
 
-        // Elmo fechado (casco)
+        // ── Elmo (headGroup em y=2.35) ──
         const dome = _shadow(new THREE.Mesh(
             new THREE.SphereGeometry(0.42, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
-            steel
+            black
         ));
-        dome.position.set(0, 2.48, 0);
-        g.add(dome);
-
-        // Parte traseira do elmo
-        const back = _shadow(new THREE.Mesh(
+        dome.position.set(0, 0.13, 0);
+        headG.add(dome);
+        const helmBack = _shadow(new THREE.Mesh(
             new THREE.SphereGeometry(0.4, 12, 10),
-            steelDark
+            blackDeep
         ));
-        back.position.set(0, 2.4, -0.08);
-        back.scale.set(1.0, 0.95, 0.85);
-        g.add(back);
-
-        // Guarda-bochechas
+        helmBack.position.set(0, 0.05, -0.08);
+        helmBack.scale.set(1.0, 0.95, 0.85);
+        headG.add(helmBack);
         for (const side of [-1, 1]) {
             const cheek = _shadow(new THREE.Mesh(
-                new THREE.SphereGeometry(0.16, 10, 8),
-                steel
+                new THREE.SphereGeometry(0.16, 10, 8), black
             ));
             cheek.scale.set(0.55, 1.1, 0.8);
-            cheek.position.set(side * 0.32, 2.28, 0.12);
-            g.add(cheek);
+            cheek.position.set(side * 0.32, -0.07, 0.12);
+            headG.add(cheek);
         }
-
-        // Visor em T
         const visorBar = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.5, 0.06, 0.12),
-            steelDark
+            new THREE.BoxGeometry(0.5, 0.06, 0.12), blackDeep
         ));
-        visorBar.position.set(0, 2.4, 0.34);
-        g.add(visorBar);
+        visorBar.position.set(0, 0.05, 0.34);
+        headG.add(visorBar);
         const visorMid = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.06, 0.22, 0.1),
-            steelDark
+            new THREE.BoxGeometry(0.06, 0.22, 0.1), blackDeep
         ));
-        visorMid.position.set(0, 2.28, 0.34);
-        g.add(visorMid);
-
-        // Crista azul ondulada
+        visorMid.position.set(0, -0.07, 0.34);
+        headG.add(visorMid);
         const crest = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.07, 0.28, 0.55),
-            azure
+            new THREE.BoxGeometry(0.06, 0.22, 0.5), bronze
         ));
-        crest.position.set(0, 2.78, -0.02);
-        crest.rotation.x = -0.15;
-        g.add(crest);
-        // pontas da crista
-        for (let i = 0; i < 5; i++) {
-            const t = i / 4;
-            const spike = new THREE.Mesh(
-                new THREE.ConeGeometry(0.035, 0.14, 5),
-                azure
-            );
-            spike.position.set(0, 2.9 + Math.sin(t * Math.PI) * 0.04, -0.22 + t * 0.4);
-            spike.rotation.x = 0.5;
-            g.add(spike);
-        }
+        crest.position.set(0, 0.43, 0);
+        headG.add(crest);
 
-        // Ombreiras pesadas em placa
+        // ── Ombreiras no torso (torso y=1.55) ──
         for (const side of [-1, 1]) {
+            const pauldron = _shadow(new THREE.Mesh(
+                new THREE.SphereGeometry(0.28, 12, 10), black
+            ));
+            pauldron.scale.set(1.15, 0.75, 1.05);
+            pauldron.position.set(side * 0.55, 0.37, 0);
+            torsoG.add(pauldron);
+            const rim = _shadow(new THREE.Mesh(
+                new THREE.TorusGeometry(0.22, 0.035, 8, 16), bronze
+            ));
+            rim.rotation.x = Math.PI / 2;
+            rim.position.set(side * 0.55, 0.37, 0);
+            torsoG.add(rim);
             const plate = _shadow(new THREE.Mesh(
-                new THREE.BoxGeometry(0.38, 0.22, 0.42),
-                steel
+                new THREE.BoxGeometry(0.32, 0.18, 0.36), blackDeep
             ));
-            plate.position.set(side * 0.58, 1.88, 0);
-            plate.rotation.z = side * 0.25;
-            g.add(plate);
-            const edge = _shadow(new THREE.Mesh(
-                new THREE.BoxGeometry(0.4, 0.05, 0.44),
-                silver
+            plate.position.set(side * 0.55, 0.17, 0.02);
+            torsoG.add(plate);
+            const inlay = _shadow(new THREE.Mesh(
+                new THREE.BoxGeometry(0.22, 0.06, 0.38), indigo
             ));
-            edge.position.set(side * 0.58, 1.98, 0);
-            edge.rotation.z = side * 0.25;
-            g.add(edge);
+            inlay.position.set(side * 0.55, 0.17, 0.04);
+            torsoG.add(inlay);
         }
 
-        // Escudo heráldico nas costas
+        // ── Escudo nas costas (virado para fora, colado) ──
         const shieldG = new THREE.Group();
-        shieldG.position.set(0.05, 1.5, -0.55);
-        shieldG.rotation.y = 0.15;
-
         const board = _shadow(new THREE.Mesh(
-            new THREE.CylinderGeometry(0.48, 0.42, 0.07, 6),
-            steel
+            new THREE.CylinderGeometry(0.46, 0.4, 0.08, 6), black
         ));
         board.rotation.x = Math.PI / 2;
-        board.rotation.z = Math.PI / 6;
         shieldG.add(board);
-
-        const rim = _shadow(new THREE.Mesh(
-            new THREE.TorusGeometry(0.46, 0.035, 6, 6),
-            silver
+        // Face decorativa virada para TRÁS (-Z), longe do corpo
+        const rimS = _shadow(new THREE.Mesh(
+            new THREE.TorusGeometry(0.44, 0.03, 6, 6), bronze
         ));
-        rim.position.z = 0.02;
-        shieldG.add(rim);
-
+        rimS.position.z = -0.05;
+        shieldG.add(rimS);
         const crossH = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.55, 0.08, 0.04),
-            azure
+            new THREE.BoxGeometry(0.5, 0.07, 0.04), accent
         ));
-        crossH.position.z = 0.04;
+        crossH.position.z = -0.06;
         shieldG.add(crossH);
         const crossV = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.08, 0.55, 0.04),
-            azure
+            new THREE.BoxGeometry(0.07, 0.5, 0.04), accent
         ));
-        crossV.position.z = 0.04;
+        crossV.position.z = -0.06;
         shieldG.add(crossV);
-
         const boss = _shadow(new THREE.Mesh(
-            new THREE.SphereGeometry(0.1, 10, 8),
-            silver
+            new THREE.SphereGeometry(0.09, 10, 8), bronze
         ));
-        boss.position.z = 0.08;
+        boss.position.z = -0.1;
         shieldG.add(boss);
+        // Escudo no braço esquerdo (posição e giro são animados em personagem.js)
+        shieldG.position.set(-0.2, -0.65, 0);
+        shieldG.rotation.y = Math.PI / 2;
+        shieldG.scale.setScalar(1.15);
+        player.leftArm.add(shieldG);
+        player.shield = shieldG;
 
-        g.add(shieldG);
-
-        // Peitoral reforçado (placas extras)
-        const chestPlate = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.72, 0.55, 0.18),
-            steel
+        // ── Decoração peito ──
+        const medallion = _shadow(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.16, 0.16, 0.05, 8), indigo
         ));
-        chestPlate.position.set(0, 1.55, 0.38);
-        g.add(chestPlate);
-        const chestEdge = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.76, 0.06, 0.2),
-            silver
+        medallion.rotation.x = Math.PI / 2;
+        medallion.position.set(0, 0.03, 0.42);
+        torsoG.add(medallion);
+        const medRim = _shadow(new THREE.Mesh(
+            new THREE.TorusGeometry(0.17, 0.025, 8, 16), bronze
         ));
-        chestEdge.position.set(0, 1.8, 0.38);
-        g.add(chestEdge);
-
-        // Cinto protetor pesado
+        medRim.position.set(0, 0.03, 0.44);
+        torsoG.add(medRim);
+        const gem = _shadow(new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.07, 0), accent
+        ));
+        gem.position.set(0, 0.03, 0.48);
+        torsoG.add(gem);
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const rune = _shadow(new THREE.Mesh(
+                new THREE.BoxGeometry(0.05, 0.08, 0.03), bronze
+            ));
+            rune.position.set(Math.cos(a) * 0.28, 0.03 + Math.sin(a) * 0.28, 0.4);
+            torsoG.add(rune);
+        }
+        for (const side of [-1, 1]) {
+            const chain = _shadow(new THREE.Mesh(
+                new THREE.TorusGeometry(0.06, 0.015, 6, 10), bronze
+            ));
+            chain.position.set(side * 0.18, 0.23, 0.38);
+            chain.rotation.z = side * 0.4;
+            torsoG.add(chain);
+            const bar = _shadow(new THREE.Mesh(
+                new THREE.BoxGeometry(0.22, 0.04, 0.03), accent
+            ));
+            bar.position.set(side * 0.12, -0.17, 0.4);
+            bar.rotation.z = side * 0.5;
+            torsoG.add(bar);
+        }
         const belt = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.78, 0.12, 0.22),
-            steelDark
+            new THREE.BoxGeometry(0.78, 0.1, 0.2), blackDeep
         ));
-        belt.position.set(0, 1.15, 0.25);
-        g.add(belt);
-        const beltBuckle = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.14, 0.1, 0.06),
-            silver
+        belt.position.set(0, -0.4, 0.28);
+        torsoG.add(belt);
+        const buckle = _shadow(new THREE.Mesh(
+            new THREE.CylinderGeometry(0.07, 0.07, 0.05, 6), bronze
         ));
-        beltBuckle.position.set(0, 1.15, 0.38);
-        g.add(beltBuckle);
+        buckle.rotation.x = Math.PI / 2;
+        buckle.position.set(0, -0.4, 0.4);
+        torsoG.add(buckle);
 
-        // Cotoveleiras / gauntlets
-        for (const side of [-1, 1]) {
+        // ── Cotoveleiras nos braços ──
+        for (const [armG, side] of [[armLG, -1], [armRG, 1]]) {
             const gaunt = _shadow(new THREE.Mesh(
-                new THREE.BoxGeometry(0.16, 0.22, 0.14),
-                steel
+                new THREE.BoxGeometry(0.16, 0.2, 0.14), black
             ));
-            gaunt.position.set(side * 0.58, 1.2, 0.1);
-            g.add(gaunt);
+            gaunt.position.set(0, -0.55, 0.05);
+            armG.add(gaunt);
+            const cuff = _shadow(new THREE.Mesh(
+                new THREE.TorusGeometry(0.12, 0.02, 6, 12), bronze
+            ));
+            cuff.rotation.x = Math.PI / 2;
+            cuff.position.set(0, -0.45, 0);
+            armG.add(cuff);
         }
 
-        // Botas pesadas (placas)
-        for (const side of [-1, 1]) {
-            const bootPlate = _shadow(new THREE.Mesh(
-                new THREE.BoxGeometry(0.2, 0.12, 0.28),
-                steelDark
+        // ── Coxas / grevas nas pernas ──
+        for (const [legG, side] of [[legLG, -1], [legRG, 1]]) {
+            const thigh = _shadow(new THREE.Mesh(
+                new THREE.BoxGeometry(0.2, 0.3, 0.18), black
             ));
-            bootPlate.position.set(side * 0.22, 0.18, 0.08);
-            g.add(bootPlate);
+            thigh.position.set(0, -0.25, 0.04);
+            legG.add(thigh);
+            const greave = _shadow(new THREE.Mesh(
+                new THREE.BoxGeometry(0.16, 0.28, 0.14), blackDeep
+            ));
+            greave.position.set(0, -0.7, 0.04);
+            legG.add(greave);
         }
 
-        // Capa defensiva curta
-        const cape = _shadow(new THREE.Mesh(
-            new THREE.BoxGeometry(0.7, 0.9, 0.06),
-            azure
-        ));
-        cape.position.set(0, 1.4, -0.5);
-        cape.rotation.x = 0.15;
-        g.add(cape);
-
-        player.group.add(g);
+        if (player.torso) player.torso.add(torsoG);
+        else player.group.add(torsoG);
+        if (player.headGroup) player.headGroup.add(headG);
+        else player.group.add(headG);
+        if (player.leftArm) player.leftArm.add(armLG);
+        if (player.rightArm) player.rightArm.add(armRG);
+        if (player.leftLeg) player.leftLeg.add(legLG);
+        if (player.rightLeg) player.rightLeg.add(legRG);
     }
 
     // ─── EXPLORADOR ──────────────────────────────────────────
@@ -662,34 +687,7 @@
             g.add(shoulder);
         }
 
-        const chain = _shadow(new THREE.Mesh(
-            new THREE.TorusGeometry(0.14, 0.015, 5, 12),
-            gold
-        ));
-        chain.position.set(0, 1.85, 0.42);
-        chain.rotation.x = 0.4;
-        g.add(chain);
-        const amulet = _shadow(new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.1, 0),
-            crystal
-        ));
-        amulet.position.set(0, 1.68, 0.48);
-        g.add(amulet);
-
-        for (let i = 0; i < 3; i++) {
-            const ang = (i / 3) * Math.PI * 2;
-            const rune = new THREE.Mesh(
-                new THREE.TorusGeometry(0.06, 0.012, 4, 8),
-                crystal
-            );
-            rune.position.set(
-                Math.cos(ang) * 0.7,
-                1.75 + Math.sin(ang * 2) * 0.1,
-                Math.sin(ang) * 0.35
-            );
-            rune.rotation.y = ang;
-            g.add(rune);
-        }
+        // Sem decoração no peito (corrente / amuleto / runas removidos)
 
         player.group.add(g);
 
@@ -797,6 +795,7 @@
     function _buildExtras(player, extrasId) {
         _clearExtras(player);
         if (!player || !player.group) return;
+        if (player.shield) { player.shield.parent?.remove(player.shield); player.shield = null; }
         switch (extrasId) {
             case 'guerreiro': _buildGuerreiroExtras(player); break;
             case 'defensor': _buildDefensorExtras(player); break;
@@ -819,6 +818,12 @@
         const isMage = skin.id === 'mago';
         _setSwordVisible(player, !isMage);
         player.usesStaff = isMage;
+        // Defensor: sem capa base do personagem
+        if (player.cape) {
+            const showCape = skin.id !== 'defensor';
+            player.cape.visible = showCape;
+            player.cape.traverse(o => { if (o.isMesh) o.visible = showCape; });
+        }
         try {
             document.querySelectorAll('.hud-name').forEach(el => { el.textContent = skin.name; });
             document.querySelectorAll('.hud-class').forEach(el => { el.textContent = skin.title; });

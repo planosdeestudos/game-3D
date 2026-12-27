@@ -80,14 +80,15 @@
             profession: 'blacksmith',
             dialogue:
                 'Minha forja nunca esfria! Traga minério do norte e forjo lâminas dignas de heróis. Essa sua arma... hum, já vi melhores. Volte quando tiver ouro de sobra.',
-            home: { x: -13, z: 9 },
+            home: { x: -8, z: 4 },
             patrolPoints: [
-                { x: -13, z: 9 },
-                { x: -11, z: 6 },
-                { x: -9, z: 9 },
-                { x: -11, z: 12 }
+                { x: -8, z: 4 },
+                { x: -4, z: 2 },
+                { x: -2, z: 6 },
+                { x: -6, z: 8 },
+                { x: -10, z: 5 }
             ],
-            walkSpeed: 1.25,
+            walkSpeed: 1.35,
             scale: 1.08
         },
         {
@@ -722,14 +723,12 @@
 
         _animateIdle(dt) {
             const p = this.parts;
-            this.animTime += dt * 1.4;
-            const breath = Math.sin(this.animTime) * 0.022;
             p.leftLeg.rotation.x = 0;
             p.rightLeg.rotation.x = 0;
             p.leftArm.rotation.x = 0.08;
             p.rightArm.rotation.x = 0.08;
-            p.torso.position.y = p.torsoBaseY + breath;
-            p.head.position.y = p.headBaseY + breath * 0.6;
+            p.torso.position.y = p.torsoBaseY;
+            p.head.position.y = p.headBaseY;
         }
 
         _apply(camPos) {

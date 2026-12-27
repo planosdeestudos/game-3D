@@ -63,6 +63,8 @@ class Player {
         this.skinName = options.skinName ?? 'Guerreiro';
         this.invuln = 0;
         this.invulnDuration = 0.45;
+        /** Invencibilidade persistente (não toma dano enquanto ligada) */
+        this.invincible = false;
 
         this.animTime = 0;
         this._tmpDir = new THREE.Vector3();
@@ -357,7 +359,8 @@ class Player {
     /** Braço arredondado */
     _makeLimb(m, side) {
         const arm = new THREE.Group();
-        arm.position.set(side * 0.72, 1.85, 0);
+        // Ombro: levemente para fora (meio-termo)
+        arm.position.set(side * 0.65, 1.85, 0);
 
         const upper = new THREE.Mesh(
             new THREE.CylinderGeometry(0.12, 0.11, 0.55, 10),
@@ -432,12 +435,13 @@ class Player {
         shin.castShadow = true;
         leg.add(shin);
 
+        // Bota: base no y=0 do personagem (não afunda no chão)
         const boot = new THREE.Mesh(
             new THREE.SphereGeometry(0.14, 10, 8),
             m.leather
         );
-        boot.position.set(0, -1.0, 0.04);
-        boot.scale.set(1, 0.7, 1.25);
+        boot.position.set(0, -0.90, 0.06);
+        boot.scale.set(1.05, 0.55, 1.3);
         boot.castShadow = true;
         leg.add(boot);
 
@@ -445,9 +449,17 @@ class Player {
             new THREE.CylinderGeometry(0.12, 0.13, 0.18, 10),
             m.leather
         );
-        bootTop.position.y = -0.92;
+        bootTop.position.y = -0.82;
         bootTop.castShadow = true;
         leg.add(bootTop);
+
+        // Sole invisível garante contato no chão
+        const sole = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.06, 0.36),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        sole.position.set(0, -0.97, 0.06);
+        leg.add(sole);
 
         return leg;
     }
@@ -619,7 +631,10 @@ class Player {
         if (firstPerson) this.group.visible = false;
         else if (this.group.visible === false) this.group.visible = true;
 
+        this.isBlocking = this.skinId === 'guerreiro' && !!(keys.KeyF || keys.Block);
         this.animate(dt, moving);
+        this._moving = moving;
+        this._animateShield(dt);
     }
 
     _resolveColliders() {
@@ -725,6 +740,10 @@ class Player {
         }
         const gate2A = cfg.gate2Angle != null ? cfg.gate2Angle : Math.PI;
         if (gate2Half > 0 && Math.abs(norm(ang - gate2A)) < gate2Half) return;
+
+        // Portão 3 (oeste → Caverna do Dragão)
+        const gate3Half = cfg.gate3HalfAngle || 0;
+        if (gate3Half > 0 && Math.abs(norm(ang - cfg.gate3Angle)) < gate3Half) return;
 
         // Empurra para o lado de dentro ou de fora (o mais próximo)
         const nx = x / dist;
@@ -839,10 +858,10 @@ class Player {
                 this.cape.position.z = -0.45 - Math.abs(s) * 0.08;
             }
         } else {
-            const breath = Math.sin(performance.now() * 0.0022) * 0.035;
-            this.torso.position.y = 1.55 + breath;
-            this.headGroup.position.y = 2.35 + breath * 0.6;
-            this.headGroup.rotation.x = breath * 0.3;
+            // Idle estático (sem respiração — evita peças/chapéu/braços desalinhados)
+            this.torso.position.y = 1.55;
+            this.headGroup.position.y = 2.35;
+            this.headGroup.rotation.x = 0;
 
             this.leftLeg.rotation.x = 0;
             this.rightLeg.rotation.x = 0;
@@ -851,16 +870,41 @@ class Player {
             this.rightArm.rotation.y = 0;
 
             if (this.cape) {
-                this.cape.rotation.x = 0.12 + breath * 0.5;
+                this.cape.rotation.x = 0.12;
                 this.cape.position.z = -0.45;
             }
         }
+    }
+
+    /** Animação de defesa: ergue o escudo à frente, firma a base e recua no impacto */
+    _animateShield(dt) {
+        const target = this.isBlocking ? 1 : 0;
+        this._blockK = (this._blockK || 0) + (target - (this._blockK || 0)) * Math.min(1, dt * 14);
+        this._blockHit = Math.max(0, (this._blockHit || 0) - dt);
+        const shield = this.shield;
+        if (!shield) return;
+        const k = this._blockK, hit = Math.sin((this._blockHit / 0.25) * Math.PI);
+        const mix = (obj, value) => { obj.rotation.x += (value - obj.rotation.x) * k; };
+
+        mix(this.leftArm, -1.3 + hit * 0.35);
+        mix(this.rightArm, -0.35);
+        this.rightArm.rotation.y *= 1 - k;
+        if (k > 0.01 && !this._moving) {
+            mix(this.leftLeg, -0.35);
+            mix(this.rightLeg, 0.3);
+        }
+
+        shield.position.set(-0.2 + 0.6 * k, -0.65 - 0.3 * k + hit * 0.12, 0);
+        const rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+        const guard = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.84, 0, 0));
+        shield.quaternion.copy(rest).slerp(guard, k);
     }
 
     // -------------------------------------------------------------------------
     // COMBATE / STATS
     // -------------------------------------------------------------------------
     attack() {
+        if (this.isBlocking) return false; // defendendo não ataca
         // Mago não ataca corpo a corpo — só magias
         if (this.isMageSkin && this.isMageSkin()) return false;
         if (this.attackCooldown > 0) return false;
@@ -908,6 +952,8 @@ class Player {
     }
 
     takeDamage(amount) {
+        // Invencibilidade ligada = zero dano
+        if (this.invincible) return false;
         if (this.invuln > 0) return false;
         const sk = this._skillEffects();
         // Dodge
@@ -920,6 +966,10 @@ class Player {
         if (this.shieldTimer > 0 && this.shieldReduction > 0) {
             mult *= (1 - this.shieldReduction);
         }
+        if (this.isBlocking) { // escudo erguido: bloqueia 70%
+            mult *= 0.3;
+            this._blockHit = 0.25;
+        }
         const reduced = Math.max(1, Math.round(amount * mult));
         this.hp = Math.max(0, this.hp - reduced);
         this.invuln = this.invulnDuration;
@@ -929,6 +979,17 @@ class Player {
 
     heal(amount) {
         this.hp = Math.min(this.maxHp, this.hp + amount);
+    }
+
+    /** Liga/desliga invencibilidade (player não leva dano). */
+    setInvincible(on) {
+        this.invincible = !!on;
+        return this.invincible;
+    }
+
+    toggleInvincible() {
+        this.invincible = !this.invincible;
+        return this.invincible;
     }
 
     gainXP(amount, onLevelUp) {
@@ -1019,8 +1080,6 @@ class Player {
         if (game) {
             pushFrom(game.enemyManager && game.enemyManager.enemies);
             pushFrom(game.banditManager && game.banditManager.enemies);
-            if (game.bossManager && game.bossManager.boss) pushFrom([game.bossManager.boss]);
-            if (game.bossManager && game.bossManager.enemies) pushFrom(game.bossManager.enemies);
         }
         return list;
     }
@@ -1071,19 +1130,6 @@ class Player {
             const rewards = game.banditManager._killEnemy(e);
             if (rewards && typeof game.onEnemyKilled === 'function') game.onEnemyKilled(e, rewards);
             return;
-        }
-        // BossManager
-        if (game.bossManager) {
-            if (game.bossManager.boss === e && typeof game.bossManager._killBoss === 'function') {
-                game.bossManager._killBoss(e);
-                return;
-            }
-            if (typeof game.bossManager._killEnemy === 'function'
-                && Array.isArray(game.bossManager.enemies)
-                && game.bossManager.enemies.includes(e)) {
-                game.bossManager._killEnemy(e);
-                return;
-            }
         }
         // Fallback: remove mesh e marca morto
         e.alive = false;

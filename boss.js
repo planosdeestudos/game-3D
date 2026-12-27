@@ -298,9 +298,11 @@
         group.add(armR);
 
         // --- Pernas/bases do corpo ---
+        // footLift: mesma lógica dos NPCs — evita pés afundados no chão
+        const footLift = 0.95 * s;
         function makeLeg(side) {
             const leg = new THREE.Group();
-            leg.position.set(side * 0.4 * s, 0, 0);
+            leg.position.set(side * 0.4 * s, footLift, 0);
 
             const thigh = new THREE.Mesh(
                 new THREE.CylinderGeometry(0.28 * s, 0.24 * s, 0.9 * s, 8),
@@ -329,7 +331,8 @@
                 new THREE.BoxGeometry(0.4 * s, 0.2 * s, 0.5 * s),
                 matAccent
             );
-            foot.position.y = -0.8 * s;
+            // pé acima do chão local (leg já está em footLift)
+            foot.position.set(0, -0.75 * s, 0.08 * s);
             foot.castShadow = true;
             leg.add(foot);
 
@@ -340,6 +343,15 @@
         const legR = makeLeg(1);
         group.add(legL);
         group.add(legR);
+
+        // Retângulo invisível entre os pés e o chão
+        const sole = new THREE.Mesh(
+            new THREE.BoxGeometry(1.0 * s, footLift, 0.7 * s),
+            new THREE.MeshBasicMaterial({ visible: false })
+        );
+        sole.position.y = footLift * 0.5;
+        sole.name = 'bossSole';
+        group.add(sole);
 
         // --- UI (barra de vida) ---
         const barGroup = new THREE.Group();
@@ -396,12 +408,6 @@
     function animateBoss(boss, dt) {
         boss.animTime += dt;
 
-        // Respiração
-        const breathe = Math.sin(boss.animTime * 1.5) * 0.08;
-
-        // Oscilação dos espinhos
-        const sway = Math.sin(boss.animTime * 0.8) * 0.15;
-
         // Ataque: bater com os braços
         if (boss.attackAnim > 0) {
             boss.attackAnim -= dt;
@@ -409,10 +415,9 @@
             const swingForce = Math.sin(pct * Math.PI) * 0.3;
             // Aplicar rotação de ataque aos braços...
         }
-
-        // Aplicar respiração (leve pulsação)
+        // sem respiração / scale pulse
         if (boss.mesh) {
-            boss.mesh.scale.y = 1 + breathe * 0.05;
+            boss.mesh.scale.y = 1;
         }
     }
 

@@ -23,19 +23,18 @@
 
     const DEFAULTS = {
         mapSize: 280,
-        segments: 128,
+        segments: 48,        // terreno leve (era 128)
         waterLevel: 0.35,
-        treeCount: 200,
-        rockCount: 0,
-        bushCount: 180,
-        herbCount: 280,
-        flowerCount: 220,
+        treeCount: 55,       // menos árvores (era 200)
+        bushCount: 0,
+        herbCount: 0,
+        flowerCount: 0,
         bound: 125,
         /** Muralha do Vale Selvagem */
         wallRadius: 110,
         wallHeight: 12,
         wallThickness: 3.6,
-        wallSegments: 88,
+        wallSegments: 48,    // muralha leve (era 88)
         gateWidth: 14,
         gateAngle: Math.PI / 2, // leste — terreno seco (mesmo estilo da vila)
         /** Configurações visuais */
@@ -182,24 +181,44 @@
             // Clareira central plana
             if (dist < 12) return 1.4;
 
-            // Ruído Perlin para terreno natural
+            // Plató plano sob a carruagem (evita solo irregular)
+            const cartDx = x - 10;
+            const cartDz = z + 8;
+            const cartDist = Math.hypot(cartDx, cartDz);
+            if (cartDist < 7.5) return 1.45;
+            if (cartDist < 10) {
+                // transição suave para o terreno natural
+                const t = (cartDist - 7.5) / 2.5;
+                const natural = this._rawTerrainHeight(x, z);
+                return 1.45 * (1 - t) + natural * t;
+            }
+
+            return this._rawTerrainHeight(x, z);
+        }
+
+        /** Altura natural do vale (sem platôs). */
+        _rawTerrainHeight(x, z) {
+            const dist = Math.hypot(x, z);
             const noise1 = this._noiseGen.perlin(x * 0.015, z * 0.015) * 4.5;
             const noise2 = this._noiseGen.perlin(x * 0.03, z * 0.03) * 2.2;
             const noise3 = this._noiseGen.perlin(x * 0.06, z * 0.06) * 1.1;
 
-            // Riacho diagonal
+            // Um único riacho diagonal (vale central)
             const stream = Math.abs(x * 0.7 + z * 0.7 - 8);
-            const streamF = stream < 10 ? Math.pow(stream / 10, 1.6) : 1;
+            const streamF = stream < 6 ? Math.pow(stream / 6, 1.8) : 1;
 
             let h = noise1 + noise2 + noise3;
-            h += Math.sin(x * 0.028) * 1.5 + Math.cos(z * 0.025) * 1.2;
+            // menos ondulação → menos “rios” falsos por depressões
+            h += Math.sin(x * 0.018) * 0.7 + Math.cos(z * 0.016) * 0.55;
 
-            // Elevações nas bordas
             if (dist > 90) {
                 h += (dist - 90) * 0.12;
             }
 
-            return Math.max(-1.2, h * streamF * this.cfg.terrainScale + 1.2);
+            // Fora do riacho, eleva o piso mínimo para não formar poças
+            let height = h * streamF * this.cfg.terrainScale + 1.35;
+            if (stream >= 6) height = Math.max(height, this.cfg.waterLevel + 0.65);
+            return Math.max(-0.4, height);
         }
 
         // =====================================================================
@@ -220,13 +239,24 @@
             await this._buildRuins();
 
             await progress(50, 'Plantando floresta densa...');
-            await this._buildTrees();
+            if (typeof TreeSystem !== 'undefined') {
+                this._trees = new TreeSystem(this.scene, this, {
+                    count: this.cfg.treeCount || 55,
+                    areaSize: 200,
+                    minDistFromCenter: 18,
+                    avoidWallInner: (this.cfg.wallRadius || 110) - 8,
+                    avoidWallOuter: (this.cfg.wallRadius || 110) + 10
+                });
+                await this._trees.build(progress);
+                if (Array.isArray(this._trees.colliders)) {
+                    this.colliders.push(...this._trees.colliders);
+                }
+            } else {
+                await this._buildTrees();
+            }
 
-            await progress(70, 'Preparando vegetação...');
-            // Rochas decorativas removidas do Vale
-
-            await progress(78, 'Plantando arbustos, ervas e flores...');
-            await this._buildVegetation();
+            await progress(70, 'Preparando área...');
+            // Vegetação decorativa (arbustos / ervas / flores) removida do Vale
 
             await progress(88, 'Colocando cristais e baús...');
             this._initCollectibles();
@@ -241,24 +271,78 @@
             await progress(100, 'Vale Selvagem pronto');
         }
 
+        /** Textura procedural de gramado (lâminas + manchas). */
+        _createGrassTexture(size = 256) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            // Base verde vivo
+            ctx.fillStyle = '#3a7a32';
+            ctx.fillRect(0, 0, size, size);
+
+            // Manchas de tom (clareiras / sombra)
+            for (let i = 0; i < 90; i++) {
+                const x = Math.random() * size;
+                const y = Math.random() * size;
+                const r = 8 + Math.random() * 28;
+                const g = 90 + Math.floor(Math.random() * 80);
+                const shade = Math.floor(40 + Math.random() * 50);
+                ctx.fillStyle = `rgba(${shade},${g},${30 + Math.floor(Math.random() * 25)},${0.12 + Math.random() * 0.2})`;
+                ctx.beginPath();
+                ctx.ellipse(x, y, r * 1.4, r * 0.9, Math.random() * Math.PI, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Lâminas de grama (traços verticais densos)
+            for (let i = 0; i < 5000; i++) {
+                const x = Math.random() * size;
+                const y = Math.random() * size;
+                const h = 3 + Math.random() * 7;
+                const lean = (Math.random() - 0.5) * 2.5;
+                const bright = Math.random() > 0.55;
+                if (bright) {
+                    ctx.strokeStyle = `rgba(${60 + Math.random() * 50},${140 + Math.random() * 70},${40 + Math.random() * 30},${0.35 + Math.random() * 0.35})`;
+                } else {
+                    ctx.strokeStyle = `rgba(${20 + Math.random() * 30},${70 + Math.random() * 40},${20 + Math.random() * 20},${0.25 + Math.random() * 0.3})`;
+                }
+                ctx.lineWidth = 0.6 + Math.random() * 1.1;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + lean, y - h);
+                ctx.stroke();
+            }
+
+            // Pontos de luz (destaques)
+            for (let i = 0; i < 400; i++) {
+                ctx.fillStyle = `rgba(180,220,100,${0.08 + Math.random() * 0.12})`;
+                ctx.fillRect(Math.random() * size, Math.random() * size, 1 + Math.random() * 2, 1);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(28, 28);
+            tex.anisotropy = 4;
+            tex.needsUpdate = true;
+            return tex;
+        }
+
         async _buildTerrain() {
             const { mapSize, segments, waterLevel } = this.cfg;
-            const half = mapSize / 2;
             const geo = new THREE.PlaneGeometry(mapSize, mapSize, segments, segments);
             geo.rotateX(-Math.PI / 2);
 
             const pos = geo.attributes.position;
             const colors = [];
-            const normals = [];
 
-            // Cores mais realistas com variação
-            const cGrass1 = new THREE.Color(0x3d6b32);
-            const cGrass2 = new THREE.Color(0x2d5a27);
-            const cDark = new THREE.Color(0x1a3d1a);
-            const cDirt = new THREE.Color(0x5c4a32);
-            const cSand = new THREE.Color(0x7a6b4a);
-            const cRock = new THREE.Color(0x554433);
-            const cSnow = new THREE.Color(0xdcdcdc);
+            // Tons de gramado (mais verdes / vivos)
+            const cGrassLight = new THREE.Color(0x5a9e45);
+            const cGrassMid = new THREE.Color(0x3f7d32);
+            const cGrassDark = new THREE.Color(0x2d5c28);
+            const cDirt = new THREE.Color(0x6b5438);
+            const cSand = new THREE.Color(0x8a7a55);
+            const cRock = new THREE.Color(0x5a5348);
             const tmp = new THREE.Color();
 
             for (let i = 0; i < pos.count; i++) {
@@ -267,26 +351,28 @@
                 const y = this.getTerrainHeight(x, z);
                 pos.setY(i, y);
 
-                // Determinação de cor baseada em altura e tipo de terreno
-                const noise = this._noiseGen.perlin(x * 0.1, z * 0.1);
+                const n1 = this._noiseGen.perlin(x * 0.08, z * 0.08);
+                const n2 = this._noiseGen.perlin(x * 0.22, z * 0.22);
 
-                if (y < waterLevel + 0.4) {
+                if (y < waterLevel + 0.45) {
                     tmp.copy(cSand);
-                } else if (y > 6.0) {
-                    tmp.lerpColors(cRock, cSnow, Math.min(1, (y - 6.0) / 2.0));
-                } else if (y > 4.0) {
-                    tmp.lerpColors(cDirt, cRock, 0.6);
-                } else if (y > 2.5) {
-                    tmp.lerpColors(cGrass2, cDirt, 0.4 + noise * 0.2);
+                } else if (y > 5.5) {
+                    tmp.lerpColors(cDirt, cRock, Math.min(1, (y - 5.5) / 2.5));
+                } else if (y > 3.2) {
+                    // transição grama → terra nas elevações
+                    tmp.lerpColors(cGrassMid, cDirt, 0.25 + n1 * 0.2);
                 } else {
-                    tmp.lerpColors(cDark, cGrass1, 0.5 + noise * 0.3);
+                    // gramado principal — variação clara/escura
+                    const t = 0.45 + n1 * 0.35 + n2 * 0.2;
+                    if (t < 0.4) tmp.lerpColors(cGrassDark, cGrassMid, t / 0.4);
+                    else if (t < 0.7) tmp.lerpColors(cGrassMid, cGrassLight, (t - 0.4) / 0.3);
+                    else tmp.copy(cGrassLight);
+                    // clareira central um pouco mais clara
+                    const dist = Math.hypot(x, z);
+                    if (dist < 18) {
+                        tmp.lerp(cGrassLight, 0.25 * (1 - dist / 18));
+                    }
                 }
-
-                // Variação de cor com ruído
-                const variation = 1 + noise * 0.15;
-                tmp.r = Math.max(0, Math.min(1, tmp.r * variation));
-                tmp.g = Math.max(0, Math.min(1, tmp.g * variation));
-                tmp.b = Math.max(0, Math.min(1, tmp.b * variation));
 
                 colors.push(tmp.r, tmp.g, tmp.b);
             }
@@ -295,22 +381,21 @@
             geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
             geo.computeVertexNormals();
 
-            // Material com melhor aparência
+            const grassMap = this._createGrassTexture(256);
             const terrainMat = new THREE.MeshStandardMaterial({
+                map: grassMap,
                 vertexColors: true,
-                roughness: 0.88,
+                roughness: 0.92,
                 metalness: 0.0,
-                flatShading: false,
-                wireframe: false
+                flatShading: false
             });
 
             this.terrainMesh = new THREE.Mesh(geo, terrainMat);
             this.terrainMesh.receiveShadow = true;
-            this.terrainMesh.castShadow = true;
+            this.terrainMesh.castShadow = false;
             this.terrainMesh.name = 'terrain_map2';
             this.scene.add(this.terrainMesh);
 
-            // Água com shader procedural
             this._buildWater();
         }
 
@@ -410,6 +495,7 @@
                 }
             }
             if (!isFinite(maxGround)) maxGround = 2;
+            if (!isFinite(minGround)) minGround = maxGround;
             // Topo fixo: ponto mais alto do terreno + altura da muralha
             const crestY = maxGround + H;
             // Parapeito / ameias no mesmo nível em todo o anel
@@ -428,19 +514,16 @@
                 const block = new THREE.Mesh(new THREE.BoxGeometry(segLen, localH, T), wallMat);
                 block.position.set(x, blockCenterY, z);
                 block.rotation.y = rotY;
-                block.castShadow = true;
-                block.receiveShadow = true;
                 wallGroup.add(block);
 
-                // Base no chão
+                // Base alinhada em altura fixa (não segue o desnível do terreno)
+                const baseH = 1.35;
                 const base = new THREE.Mesh(
-                    new THREE.BoxGeometry(segLen * 1.02, 1.3, T + 1.5),
+                    new THREE.BoxGeometry(segLen * 1.06, baseH, T + 1.5),
                     trimMat
                 );
-                base.position.set(x, groundY + 0.55, z);
+                base.position.set(x, minGround + baseH * 0.5, z);
                 base.rotation.y = rotY;
-                base.castShadow = true;
-                base.receiveShadow = true;
                 wallGroup.add(base);
 
                 // Parapeito no topo alinhado
@@ -450,21 +533,19 @@
                 );
                 cap.position.set(x, capY, z);
                 cap.rotation.y = rotY;
-                cap.castShadow = true;
                 wallGroup.add(cap);
 
-                if (i % 2 === 0) {
+                if (i % 3 === 0) {
                     const merlon = new THREE.Mesh(
                         new THREE.BoxGeometry(segLen * 0.42, 1.25, T * 0.95),
                         wallMat
                     );
                     merlon.position.set(x, merlonY, z);
                     merlon.rotation.y = rotY;
-                    merlon.castShadow = true;
                     wallGroup.add(merlon);
                 }
 
-                if (i % 8 === 0) {
+                if (i % 12 === 0) {
                     const towerTop = crestY + 5.5;
                     const towerH = towerTop - groundY + 0.5;
                     const tower = new THREE.Mesh(
@@ -503,8 +584,14 @@
                 }
             }
 
-            // Portão — pilares e lintel no mesmo topo alinhado
+            // Portão — sem fresta em cima (mesma lógica da vila / keep)
             if (gateHalfAngle > 0.001) {
+                const ax = Math.sin(gateAngle) * R;
+                const az = Math.cos(gateAngle) * R;
+                const gyCenter = this.getTerrainHeight(ax, az);
+                const doorH = Math.min(H * 0.72, Math.max(4.2, crestY - gyCenter - 2.4));
+                const doorTopY = gyCenter + doorH;
+
                 for (const side of [-1, 1]) {
                     const a = gateAngle + side * gateHalfAngle;
                     const gx = Math.sin(a) * R;
@@ -521,40 +608,75 @@
                     pillar.castShadow = true;
                     wallGroup.add(pillar);
 
-                    const doorH = Math.min(H * 0.85, crestY - gy - 1.2);
+                    // Folhas fechadas até o lintol
+                    const leafH = doorH - 0.15;
+                    const along = side * (gw * 0.245);
                     const door = new THREE.Mesh(
-                        new THREE.BoxGeometry(0.35, Math.max(3, doorH), gw * 0.32),
+                        new THREE.BoxGeometry(0.4, leafH, gw * 0.48),
                         woodMat
                     );
-                    const openOut = 1.4;
-                    const along = side * (gw * 0.18);
                     door.position.set(
-                        Math.sin(gateAngle) * (R - openOut) + Math.cos(gateAngle) * along,
-                        gy + Math.max(3, doorH) * 0.5,
-                        Math.cos(gateAngle) * (R - openOut) - Math.sin(gateAngle) * along
+                        Math.sin(gateAngle) * (R - 0.15) + Math.cos(gateAngle) * along,
+                        gyCenter + leafH * 0.5,
+                        Math.cos(gateAngle) * (R - 0.15) - Math.sin(gateAngle) * along
                     );
-                    door.rotation.y = gateAngle + side * 1.15;
+                    door.rotation.y = gateAngle;
                     door.castShadow = true;
                     wallGroup.add(door);
+
+                    const band = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.45, 0.12, gw * 0.46),
+                        new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.7 })
+                    );
+                    band.position.set(
+                        Math.sin(gateAngle) * (R - 0.05) + Math.cos(gateAngle) * along,
+                        gyCenter + leafH * 0.4,
+                        Math.cos(gateAngle) * (R - 0.05) - Math.sin(gateAngle) * along
+                    );
+                    band.rotation.y = gateAngle;
+                    wallGroup.add(band);
 
                     this.colliders.push({
                         x: gx, z: gz, radius: T * 1.25, type: 'wall_pillar'
                     });
                 }
 
-                const ax = Math.sin(gateAngle) * R;
-                const az = Math.cos(gateAngle) * R;
+                // Lintol acima das folhas
                 const lintel = new THREE.Mesh(
-                    new THREE.BoxGeometry(gw + 4, 1.1, T * 1.55),
+                    new THREE.BoxGeometry(gw + 3.5, 0.9, T * 1.6),
                     trimMat
                 );
-                lintel.position.set(ax, crestY + 1.0, az);
+                lintel.position.set(ax, doorTopY + 0.35, az);
                 lintel.rotation.y = gateAngle;
                 lintel.castShadow = true;
                 wallGroup.add(lintel);
 
+                // Pedra contínua do vão até o crest (fecha a brecha)
+                const topBandH = Math.max(0.5, crestY - doorTopY - 0.2);
+                if (topBandH > 0.2) {
+                    const topBand = new THREE.Mesh(
+                        new THREE.BoxGeometry(gw + 2.5, topBandH, T * 1.05),
+                        wallMat
+                    );
+                    topBand.position.set(ax, doorTopY + 0.7 + topBandH * 0.5, az);
+                    topBand.rotation.y = gateAngle;
+                    topBand.castShadow = true;
+                    topBand.receiveShadow = true;
+                    wallGroup.add(topBand);
+                }
+
+                // Cap alinhado à muralha
+                const gateCap = new THREE.Mesh(
+                    new THREE.BoxGeometry(gw + 4, 0.5, T + 0.8),
+                    trimMat
+                );
+                gateCap.position.set(ax, capY, az);
+                gateCap.rotation.y = gateAngle;
+                gateCap.castShadow = true;
+                wallGroup.add(gateCap);
+
                 for (const side of [-1, 1]) {
-                    const a = gateAngle + side * gateHalfAngle;
+                    const a = gateAngle + side * gateHalfAngle * 0.55;
                     const tx = Math.sin(a) * R;
                     const tz = Math.cos(a) * R;
                     const torch = new THREE.Mesh(
@@ -565,11 +687,10 @@
                             emissiveIntensity: 1.0
                         })
                     );
-                    torch.position.set(tx, crestY - 1.2, tz);
+                    torch.position.set(tx, doorTopY + 0.8, tz);
                     wallGroup.add(torch);
                 }
 
-                // Identificador do portão → volta à Vila
                 this._addGateSign(wallGroup, {
                     text: 'VILA',
                     subtitle: 'SAÍDA',
@@ -813,8 +934,6 @@
             // Mesmas posições das antigas ruínas → agora estátuas de tijolos do ladrão petrificado
             const statuePositions = [
                 { x: -45, z: 35, scale: 1.35, rot: 0.4 },
-                { x: 50, z: 25, scale: 1.15, rot: -0.8 },
-                { x: -25, z: -45, scale: 1.25, rot: 2.2 },
                 { x: 40, z: -30, scale: 1.3, rot: -1.5 }
             ];
 
@@ -840,472 +959,185 @@
         }
 
         async _buildTrees() {
+            // InstancedMesh: poucas draw calls (antes: 200 árvores × 4 meshes)
             const { treeCount } = this.cfg;
-            const treesGroup = new THREE.Group();
-            treesGroup.name = 'trees_map2';
+            const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 4.2, 5);
+            const leafGeo = new THREE.ConeGeometry(2.4, 3.2, 6);
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3728, roughness: 0.92, metalness: 0.02 });
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2d5a27, roughness: 0.88, metalness: 0 });
 
-            // Diferentes tipos de árvores
-            const treeTypes = [
-                { trunkColor: 0x4a3728, foliageColor: 0x2d5a27, trunkScale: 0.4, foliageScale: 3.2 },
-                { trunkColor: 0x5c4a32, foliageColor: 0x3d6b32, trunkScale: 0.35, foliageScale: 2.8 },
-                { trunkColor: 0x3f2a1a, foliageColor: 0x1a3d1a, trunkScale: 0.5, foliageScale: 3.8 }
-            ];
-
-            for (let i = 0; i < treeCount; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = 18 + Math.random() * 85;
-                const x = Math.cos(a) * r;
-                const z = Math.sin(a) * r;
-                const y = this.getTerrainHeight(x, z);
-
-                if (y < this.cfg.waterLevel + 0.8 || Math.hypot(x, z) < 15) continue;
-
-                const treeType = treeTypes[Math.floor(Math.random() * treeTypes.length)];
-
-                const tree = new THREE.Group();
-                tree.position.set(x, y, z);
-
-                // Tronco
-                const trunk = new THREE.Mesh(
-                    new THREE.CylinderGeometry(
-                        treeType.trunkScale * 0.5,
-                        treeType.trunkScale,
-                        3 + Math.random() * 2,
-                        8
-                    ),
-                    new THREE.MeshStandardMaterial({
-                        color: treeType.trunkColor,
-                        roughness: 0.9,
-                        metalness: 0.02
-                    })
-                );
-                trunk.position.y = 2;
-                trunk.castShadow = true;
-                trunk.receiveShadow = true;
-                tree.add(trunk);
-
-                // Folhagem com cones
-                for (let j = 0; j < 3; j++) {
-                    const foliage = new THREE.Mesh(
-                        new THREE.ConeGeometry(
-                            treeType.foliageScale - j * 0.6,
-                            2.5 - j * 0.4,
-                            12
-                        ),
-                        new THREE.MeshStandardMaterial({
-                            color: treeType.foliageColor,
-                            roughness: 0.85,
-                            metalness: 0.0
-                        })
-                    );
-                    foliage.position.y = 3.5 + j * 1.2;
-                    foliage.rotation.z = Math.random() * 0.2;
-                    foliage.castShadow = true;
-                    foliage.receiveShadow = true;
-                    tree.add(foliage);
-                }
-
-                treesGroup.add(tree);
-            }
-
-            this.scene.add(treesGroup);
-            this._groups.push(treesGroup);
-        }
-
-        async _buildRocks() {
-            const { rockCount } = this.cfg;
-            const geo = new THREE.IcosahedronGeometry(0.8, 2);
-
-            const stoneMat = new THREE.MeshStandardMaterial({
-                color: 0x5a5a5a,
-                roughness: 0.95,
-                metalness: 0.05,
-                map: this._createStoneTexture(128)
-            });
-
-            const rocks = new THREE.InstancedMesh(geo, stoneMat, rockCount);
-            rocks.castShadow = true;
-            rocks.receiveShadow = true;
-            rocks.name = 'rocks_map2';
+            const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+            const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, treeCount * 2);
+            trunkInst.name = 'trees_trunk_map2';
+            leafInst.name = 'trees_leaf_map2';
+            // sem castShadow em massa (grande ganho de FPS)
 
             let placed = 0;
-            for (let i = 0; i < rockCount * 2; i++) {
+            let leafI = 0;
+            const dummy = _dummy;
+            for (let i = 0; i < treeCount * 3 && placed < treeCount; i++) {
                 const a = Math.random() * Math.PI * 2;
-                const r = 15 + Math.random() * 90;
+                const r = 20 + Math.random() * 80;
                 const x = Math.cos(a) * r;
                 const z = Math.sin(a) * r;
                 const y = this.getTerrainHeight(x, z);
+                if (y < this.cfg.waterLevel + 0.8 || Math.hypot(x, z) < 16) continue;
 
-                if (y < this.cfg.waterLevel + 0.5 || Math.hypot(x, z) < 12) continue;
+                const s = 0.85 + Math.random() * 0.45;
+                dummy.position.set(x, y + 1.95 * s, z); // base no chão (tronco h=4.2)
+                dummy.scale.set(s, s, s);
+                dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+                dummy.updateMatrix();
+                trunkInst.setMatrixAt(placed, dummy.matrix);
 
-                _dummy.position.set(x, y + 0.5, z);
-                _dummy.rotation.set(
-                    Math.random() * Math.PI,
-                    Math.random() * Math.PI,
-                    Math.random() * Math.PI
-                );
-                _dummy.scale.set(
-                    0.7 + Math.random() * 0.6,
-                    0.7 + Math.random() * 0.6,
-                    0.7 + Math.random() * 0.6
-                );
-                _dummy.updateMatrix();
-                rocks.setMatrixAt(placed, _dummy.matrix);
-
-                placed++;
-                if (placed >= rockCount) break;
-            }
-
-            rocks.count = placed;
-            rocks.instanceMatrix.needsUpdate = true;
-            this.scene.add(rocks);
-            this._instanced.push(rocks);
-        }
-
-        /**
-         * Arbustos, ervas e flores — InstancedMesh para performance.
-         * Só em solo seco, fora da clareira central e acima da água.
-         */
-        async _buildVegetation() {
-            const { bushCount, herbCount, flowerCount, waterLevel } = this.cfg;
-            const minR = 14;
-            const maxR = 100;
-
-            const canPlace = (x, z) => {
-                const dist = Math.hypot(x, z);
-                if (dist < minR || dist > maxR) return false;
-                const y = this.getTerrainHeight(x, z);
-                if (y < waterLevel + 0.55) return false;
-                return y;
-            };
-
-            // ---------- Arbustos (clusters de esferas, tons variados) ----------
-            const bushGeo = new THREE.SphereGeometry(0.55, 8, 6);
-            const bushMats = [
-                new THREE.MeshStandardMaterial({ color: 0x2d5a27, roughness: 0.92, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x3d6b32, roughness: 0.9, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x1a4d1a, roughness: 0.94, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x4a7c3a, roughness: 0.88, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x365c2a, roughness: 0.91, metalness: 0 })
-            ];
-            // Reserva extra de instâncias (clusters de 3–4)
-            const bushInstances = bushMats.map((mat, mi) => {
-                const n = Math.ceil((bushCount * 3.2) / bushMats.length);
-                const mesh = new THREE.InstancedMesh(bushGeo, mat, n);
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-                mesh.name = 'bushes_map2_' + mi;
-                return { mesh, placed: 0, max: n };
-            });
-
-            let bushesPlaced = 0;
-            for (let i = 0; i < bushCount * 4 && bushesPlaced < bushCount; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = minR + Math.random() * (maxR - minR);
-                const x = Math.cos(a) * r;
-                const z = Math.sin(a) * r;
-                const y = canPlace(x, z);
-                if (y === false) continue;
-
-                // Cada arbusto = 3–4 esferas sobrepostas (mais volume)
-                const cluster = 3 + (Math.random() > 0.5 ? 1 : 0);
-                let added = 0;
-                for (let c = 0; c < cluster; c++) {
-                    const bi = Math.floor(Math.random() * bushInstances.length);
-                    const slot = bushInstances[bi];
-                    if (slot.placed >= slot.max) continue;
-
-                    const ox = (Math.random() - 0.5) * 0.65;
-                    const oz = (Math.random() - 0.5) * 0.65;
-                    const s = 0.5 + Math.random() * 0.7;
-                    const hMul = 0.5 + Math.random() * 0.4;
-                    _dummy.position.set(x + ox, y + 0.22 * s * hMul + 0.05, z + oz);
-                    _dummy.rotation.set(
-                        (Math.random() - 0.5) * 0.25,
-                        Math.random() * Math.PI * 2,
-                        (Math.random() - 0.5) * 0.25
-                    );
-                    _dummy.scale.set(
-                        s * (0.85 + Math.random() * 0.35),
-                        s * hMul,
-                        s * (0.85 + Math.random() * 0.35)
-                    );
-                    _dummy.updateMatrix();
-                    slot.mesh.setMatrixAt(slot.placed++, _dummy.matrix);
-                    added++;
+                // 2 camadas de folhagem
+                for (let j = 0; j < 2; j++) {
+                    dummy.position.set(x, y + (3.8 + j * 1.5) * s, z);
+                    dummy.scale.set(s * (1 - j * 0.18), s, s * (1 - j * 0.18));
+                    dummy.rotation.set(0, Math.random() * Math.PI, (Math.random() - 0.5) * 0.15);
+                    dummy.updateMatrix();
+                    leafInst.setMatrixAt(leafI++, dummy.matrix);
                 }
-                if (added > 0) bushesPlaced++;
-                if (bushInstances.every(s => s.placed >= s.max)) break;
+                placed++;
             }
-            for (const slot of bushInstances) {
-                slot.mesh.count = slot.placed;
-                slot.mesh.instanceMatrix.needsUpdate = true;
-                this.scene.add(slot.mesh);
-                this._instanced.push(slot.mesh);
-            }
+            trunkInst.count = placed;
+            leafInst.count = leafI;
+            trunkInst.instanceMatrix.needsUpdate = true;
+            leafInst.instanceMatrix.needsUpdate = true;
 
-            // ---------- Ervas (cones finos / tufos) ----------
-            const herbGeo = new THREE.ConeGeometry(0.12, 0.7, 5);
-            const herbMats = [
-                new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 0.88, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x6b8f4e, roughness: 0.86, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x3a6b2a, roughness: 0.9, metalness: 0 }),
-                new THREE.MeshStandardMaterial({ color: 0x8a9a4a, roughness: 0.85, metalness: 0 })
-            ];
-            const herbInstances = herbMats.map((mat, mi) => {
-                const n = Math.ceil(herbCount / herbMats.length);
-                const mesh = new THREE.InstancedMesh(herbGeo, mat, n);
-                mesh.castShadow = false;
-                mesh.receiveShadow = true;
-                mesh.name = 'herbs_map2_' + mi;
-                return { mesh, placed: 0, max: n };
-            });
-
-            for (let i = 0; i < herbCount * 3; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = minR + Math.random() * (maxR - minR);
-                const x = Math.cos(a) * r + (Math.random() - 0.5) * 1.2;
-                const z = Math.sin(a) * r + (Math.random() - 0.5) * 1.2;
-                const y = canPlace(x, z);
-                if (y === false) continue;
-
-                const hi = Math.floor(Math.random() * herbInstances.length);
-                const slot = herbInstances[hi];
-                if (slot.placed >= slot.max) continue;
-
-                const s = 0.7 + Math.random() * 1.1;
-                const lean = (Math.random() - 0.5) * 0.35;
-                _dummy.position.set(x, y + 0.32 * s, z);
-                _dummy.rotation.set(lean, Math.random() * Math.PI * 2, lean * 0.6);
-                _dummy.scale.set(s * (0.7 + Math.random() * 0.5), s, s * (0.7 + Math.random() * 0.5));
-                _dummy.updateMatrix();
-                slot.mesh.setMatrixAt(slot.placed++, _dummy.matrix);
-
-                if (herbInstances.every(s => s.placed >= s.max)) break;
-            }
-            for (const slot of herbInstances) {
-                slot.mesh.count = slot.placed;
-                slot.mesh.instanceMatrix.needsUpdate = true;
-                this.scene.add(slot.mesh);
-                this._instanced.push(slot.mesh);
-            }
-
-            // ---------- Flores (caule fino + pétala colorida) ----------
-            const stemGeo = new THREE.CylinderGeometry(0.025, 0.035, 0.45, 4);
-            const stemMat = new THREE.MeshStandardMaterial({ color: 0x3d6b2a, roughness: 0.9, metalness: 0 });
-            const stemMesh = new THREE.InstancedMesh(stemGeo, stemMat, flowerCount);
-            stemMesh.castShadow = false;
-            stemMesh.receiveShadow = true;
-            stemMesh.name = 'flower_stems_map2';
-
-            const petalGeo = new THREE.SphereGeometry(0.12, 6, 5);
-            const petalColors = [
-                0xf43f5e, // rosa/vermelho
-                0xfbbf24, // amarelo
-                0xa78bfa, // lilás
-                0xf9a8d4, // rosa claro
-                0xffffff, // branco
-                0x38bdf8, // azul
-                0xfb923c  // laranja
-            ];
-            const petalInstances = petalColors.map((col, mi) => {
-                const n = Math.ceil(flowerCount / petalColors.length);
-                const mat = new THREE.MeshStandardMaterial({
-                    color: col,
-                    roughness: 0.55,
-                    metalness: 0.05,
-                    emissive: col,
-                    emissiveIntensity: 0.12
-                });
-                const mesh = new THREE.InstancedMesh(petalGeo, mat, n);
-                mesh.castShadow = false;
-                mesh.receiveShadow = true;
-                mesh.name = 'flowers_map2_' + mi;
-                return { mesh, placed: 0, max: n };
-            });
-
-            let stemsPlaced = 0;
-            for (let i = 0; i < flowerCount * 4; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const r = minR + Math.random() * (maxR - minR);
-                const x = Math.cos(a) * r + (Math.random() - 0.5) * 2;
-                const z = Math.sin(a) * r + (Math.random() - 0.5) * 2;
-                const y = canPlace(x, z);
-                if (y === false) continue;
-
-                const pi = Math.floor(Math.random() * petalInstances.length);
-                const slot = petalInstances[pi];
-                if (slot.placed >= slot.max || stemsPlaced >= flowerCount) continue;
-
-                const s = 0.75 + Math.random() * 0.7;
-                const lean = (Math.random() - 0.5) * 0.25;
-
-                // Caule
-                _dummy.position.set(x, y + 0.22 * s, z);
-                _dummy.rotation.set(lean, 0, lean * 0.5);
-                _dummy.scale.set(s, s, s);
-                _dummy.updateMatrix();
-                stemMesh.setMatrixAt(stemsPlaced, _dummy.matrix);
-
-                // Pétala no topo
-                _dummy.position.set(x + lean * 0.08, y + 0.48 * s, z + lean * 0.05);
-                _dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
-                _dummy.scale.set(s * (0.85 + Math.random() * 0.4), s * 0.7, s * (0.85 + Math.random() * 0.4));
-                _dummy.updateMatrix();
-                slot.mesh.setMatrixAt(slot.placed++, _dummy.matrix);
-
-                stemsPlaced++;
-                if (stemsPlaced >= flowerCount) break;
-            }
-
-            stemMesh.count = stemsPlaced;
-            stemMesh.instanceMatrix.needsUpdate = true;
-            this.scene.add(stemMesh);
-            this._instanced.push(stemMesh);
-
-            for (const slot of petalInstances) {
-                slot.mesh.count = slot.placed;
-                slot.mesh.instanceMatrix.needsUpdate = true;
-                this.scene.add(slot.mesh);
-                this._instanced.push(slot.mesh);
-            }
+            this.scene.add(trunkInst);
+            this.scene.add(leafInst);
+            this._instanced.push(trunkInst, leafInst);
         }
 
-        /** Monta um baú de tesouro detalhado (corpo, tampa, ferragens, fechadura) */
+        async _buildVegetation() {
+            // Arbustos, ervas e flores decorativas removidos (não coletáveis)
+            return;
+        }
+
+
+        /** Baú de tesouro estilo madeira antiga (tampa animável) */
         _createTreasureChest(scale = 1) {
             const s = scale;
             const group = new THREE.Group();
             group.name = 'treasure_chest';
 
             const wood = new THREE.MeshStandardMaterial({
-                color: 0x6b3f24, roughness: 0.82, metalness: 0.05
+                color: 0x7a4a1f, roughness: 0.88, metalness: 0.04
             });
             const woodDark = new THREE.MeshStandardMaterial({
-                color: 0x4a2c18, roughness: 0.88, metalness: 0.05
+                color: 0x4e2e12, roughness: 0.9, metalness: 0.04
             });
-            const iron = new THREE.MeshStandardMaterial({
-                color: 0x71717a, roughness: 0.45, metalness: 0.75
+            const woodDeep = new THREE.MeshStandardMaterial({
+                color: 0x2c1808, roughness: 0.92, metalness: 0.02
             });
             const gold = new THREE.MeshStandardMaterial({
-                color: 0xfbbf24, roughness: 0.3, metalness: 0.85,
-                emissive: 0xb45309, emissiveIntensity: 0.25
+                color: 0xc9a03a, roughness: 0.38, metalness: 0.78,
+                emissive: 0x5a4010, emissiveIntensity: 0.15
+            });
+            const goldDark = new THREE.MeshStandardMaterial({
+                color: 0x8a6a1c, roughness: 0.45, metalness: 0.7
             });
 
-            // Corpo
-            const body = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.85 * s, 1.05 * s), wood);
-            body.position.y = 0.5 * s;
+            // Corpo principal
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.7 * s, 0.9 * s, 1.1 * s), wood);
+            body.position.y = 0.52 * s;
             body.castShadow = true;
             body.receiveShadow = true;
             group.add(body);
 
-            // Fundo interno (escuro)
+            // Interior escuro
             const inner = new THREE.Mesh(
-                new THREE.BoxGeometry(1.4 * s, 0.15 * s, 0.85 * s),
-                woodDark
+                new THREE.BoxGeometry(1.5 * s, 0.12 * s, 0.9 * s),
+                woodDeep
             );
-            inner.position.y = 0.22 * s;
+            inner.position.y = 0.2 * s;
             group.add(inner);
 
-            // Faixas de ferro horizontais
-            for (const yy of [0.25, 0.55, 0.78]) {
+            // Faixas douradas horizontais (cima e baixo)
+            for (const yy of [0.22, 0.78]) {
                 const band = new THREE.Mesh(
-                    new THREE.BoxGeometry(1.68 * s, 0.08 * s, 1.12 * s),
-                    iron
+                    new THREE.BoxGeometry(1.78 * s, 0.1 * s, 1.18 * s),
+                    gold
                 );
                 band.position.y = yy * s;
                 band.castShadow = true;
                 group.add(band);
             }
-            // Faixas laterais
-            for (const sx of [-0.78, 0.78]) {
-                const side = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.08 * s, 0.85 * s, 1.12 * s),
-                    iron
+            // Correias laterais verticais
+            for (const sx of [-0.72, 0.72]) {
+                const strap = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.12 * s, 0.9 * s, 1.16 * s),
+                    goldDark
                 );
-                side.position.set(sx * s, 0.5 * s, 0);
-                group.add(side);
+                strap.position.set(sx * s, 0.52 * s, 0);
+                group.add(strap);
             }
 
-            // Pés
-            const footGeo = new THREE.BoxGeometry(0.18 * s, 0.14 * s, 0.18 * s);
-            for (const [fx, fz] of [[-0.65, -0.4], [0.65, -0.4], [-0.65, 0.4], [0.65, 0.4]]) {
-                const foot = new THREE.Mesh(footGeo, iron);
-                foot.position.set(fx * s, 0.07 * s, fz * s);
-                foot.castShadow = true;
-                group.add(foot);
+            // Rebites nos cantos da frente
+            const rivetGeo = new THREE.SphereGeometry(0.05 * s, 6, 6);
+            for (const [rx, ry] of [[-0.75, 0.85], [0.75, 0.85], [-0.75, 0.22], [0.75, 0.22]]) {
+                const rivet = new THREE.Mesh(rivetGeo, gold);
+                rivet.position.set(rx * s, ry * s, 0.56 * s);
+                group.add(rivet);
             }
 
-            // Tampa (pivô na borda traseira)
+            // Fechadura
+            const lock = new THREE.Mesh(
+                new THREE.BoxGeometry(0.26 * s, 0.3 * s, 0.1 * s),
+                gold
+            );
+            lock.position.set(0, 0.72 * s, 0.58 * s);
+            lock.castShadow = true;
+            group.add(lock);
+            const keyhole = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.035 * s, 0.035 * s, 0.06 * s, 8),
+                woodDeep
+            );
+            keyhole.rotation.x = Math.PI / 2;
+            keyhole.position.set(0, 0.68 * s, 0.64 * s);
+            group.add(keyhole);
+
+            // Tampa com pivô na borda traseira
             const lidPivot = new THREE.Group();
-            lidPivot.position.set(0, 0.92 * s, -0.52 * s);
+            lidPivot.position.set(0, 0.97 * s, -0.55 * s);
             group.add(lidPivot);
 
             const lid = new THREE.Mesh(
-                new THREE.BoxGeometry(1.62 * s, 0.22 * s, 1.08 * s),
+                new THREE.BoxGeometry(1.72 * s, 0.2 * s, 1.12 * s),
                 wood
             );
-            lid.position.set(0, 0.05 * s, 0.52 * s);
+            lid.position.set(0, 0.04 * s, 0.55 * s);
             lid.castShadow = true;
             lidPivot.add(lid);
 
-            // Curvatura da tampa (semi-cilindro visual)
+            // Topo da tampa (leve curva visual)
             const lidTop = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.55 * s, 0.55 * s, 1.55 * s, 10, 1, false, 0, Math.PI),
-                wood
+                new THREE.BoxGeometry(1.68 * s, 0.12 * s, 1.05 * s),
+                woodDark
             );
-            lidTop.rotation.z = Math.PI / 2;
-            lidTop.position.set(0, 0.22 * s, 0.52 * s);
+            lidTop.position.set(0, 0.16 * s, 0.55 * s);
             lidTop.castShadow = true;
             lidPivot.add(lidTop);
 
             // Faixa da tampa
             const lidBand = new THREE.Mesh(
-                new THREE.BoxGeometry(1.7 * s, 0.07 * s, 1.12 * s),
-                iron
+                new THREE.BoxGeometry(1.76 * s, 0.08 * s, 1.16 * s),
+                gold
             );
-            lidBand.position.set(0, 0.08 * s, 0.52 * s);
+            lidBand.position.set(0, 0.08 * s, 0.55 * s);
             lidPivot.add(lidBand);
-
-            // Fechadura dourada
-            const lockPlate = new THREE.Mesh(
-                new THREE.BoxGeometry(0.28 * s, 0.32 * s, 0.08 * s),
-                gold
-            );
-            lockPlate.position.set(0, 0.72 * s, 0.54 * s);
-            lockPlate.castShadow = true;
-            group.add(lockPlate);
-
-            const lockRing = new THREE.Mesh(
-                new THREE.TorusGeometry(0.09 * s, 0.03 * s, 6, 12),
-                gold
-            );
-            lockRing.position.set(0, 0.62 * s, 0.58 * s);
-            group.add(lockRing);
-
-            // Brilho mágico suave em cima
-            const glow = new THREE.Mesh(
-                new THREE.SphereGeometry(0.2 * s, 8, 6),
-                new THREE.MeshStandardMaterial({
-                    color: 0xfde68a,
-                    emissive: 0xf59e0b,
-                    emissiveIntensity: 0.6,
-                    transparent: true,
-                    opacity: 0.55
-                })
-            );
-            glow.position.set(0, 1.25 * s, 0);
-            group.add(glow);
 
             group.userData = {
                 type: 'chest',
                 opened: false,
                 lidPivot,
-                glow,
                 goldMat: gold,
                 baseY: 0
             };
             return group;
         }
+
 
 
         /**
@@ -1730,168 +1562,335 @@
 
 
         /**
+         * Carruagem medieval detalhada (modelo fantasy).
+         * @param {boolean} damaged - versão destruída (inclinada, roda faltando, etc.)
+         */
+        _createFantasyCarriage(damaged) {
+            const carriage = new THREE.Group();
+
+            const woodDark = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 0.88, metalness: 0.05 });
+            const woodMid = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.85, metalness: 0.04 });
+            const woodLight = new THREE.MeshStandardMaterial({ color: 0x6b4630, roughness: 0.82, metalness: 0.03 });
+            const woodPanel = new THREE.MeshStandardMaterial({ color: 0x553822, roughness: 0.9, metalness: 0.04 });
+            const woodFloor = new THREE.MeshStandardMaterial({ color: 0x3d2818, roughness: 0.92, metalness: 0.02 });
+            const metalDark = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.45, metalness: 0.85 });
+            const metalMid = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.4, metalness: 0.9 });
+            const metalHighlight = new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.35, metalness: 0.95 });
+            const leather = new THREE.MeshStandardMaterial({ color: 0x3a2218, roughness: 0.75, metalness: 0.05 });
+            const glassTint = new THREE.MeshStandardMaterial({
+                color: 0x8899aa, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.35
+            });
+            const brokenMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 });
+
+            const box = (w, h, d, mat, x, y, z, parent, rx, ry, rz) => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                m.position.set(x || 0, y || 0, z || 0);
+                if (rx) m.rotation.x = rx;
+                if (ry) m.rotation.y = ry;
+                if (rz) m.rotation.z = rz;
+                m.castShadow = true;
+                m.receiveShadow = true;
+                (parent || carriage).add(m);
+                return m;
+            };
+            const cyl = (rTop, rBot, h, segs, mat, x, y, z, parent, rx, ry, rz) => {
+                const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, segs || 12), mat);
+                m.position.set(x || 0, y || 0, z || 0);
+                if (rx) m.rotation.x = rx;
+                if (ry) m.rotation.y = ry;
+                if (rz) m.rotation.z = rz;
+                m.castShadow = true;
+                (parent || carriage).add(m);
+                return m;
+            };
+
+            // Chassis
+            box(0.18, 0.14, 4.6, woodDark, -0.85, 0.55, 0.1);
+            box(0.18, 0.14, 4.6, woodDark, 0.85, 0.55, 0.1);
+            box(1.9, 0.12, 0.16, woodMid, 0, 0.52, 1.4);
+            box(1.9, 0.12, 0.16, woodMid, 0, 0.52, 0.0);
+            box(1.9, 0.12, 0.16, woodMid, 0, 0.52, -1.5);
+            box(2.15, 0.08, 2.9, woodFloor, 0, 0.72, 0.15);
+
+            // Cabin
+            const cabin = new THREE.Group();
+            cabin.position.set(0, 0.76, 0.15);
+            carriage.add(cabin);
+
+            box(0.1, 1.55, 2.85, woodMid, -1.05, 0.78, 0, cabin);
+            box(0.1, 1.55, 2.85, woodMid, 1.05, 0.78, 0, cabin);
+            box(2.1, 1.55, 0.1, woodDark, 0, 0.78, 1.42, cabin);
+            box(2.1, 1.55, 0.1, woodDark, 0, 0.78, -1.42, cabin);
+
+            // Side panels
+            for (const side of [-1, 1]) {
+                if (damaged && side === 1) {
+                    // parede direita quebrada
+                    box(0.06, 0.9, 0.7, brokenMat, 1.06, 0.7, -0.5, cabin, 0, 0, 0.25);
+                    box(0.06, 0.7, 0.55, brokenMat, 1.06, 0.55, 0.6, cabin, 0.3, 0, -0.15);
+                    continue;
+                }
+                const sx = side * 1.06;
+                const mats = [woodPanel, woodLight, woodMid];
+                for (let i = 0; i < 4; i++) {
+                    const z = -1.05 + i * 0.7;
+                    box(0.06, 1.25, 0.55, mats[i % 3], sx, 0.75, z, cabin);
+                    box(0.04, 1.4, 0.06, woodDark, sx + side * 0.04, 0.72, z - 0.28, cabin);
+                }
+                box(0.07, 0.08, 2.7, woodDark, sx + side * 0.03, 1.42, 0, cabin);
+                box(0.07, 0.08, 2.7, woodDark, sx + side * 0.03, 0.12, 0, cabin);
+            }
+
+            for (let i = 0; i < 5; i++) {
+                const y = 0.2 + i * 0.28;
+                box(2.0, 0.1, 0.05, woodLight, 0, y, 1.48, cabin);
+                box(2.0, 0.1, 0.05, woodLight, 0, y, -1.48, cabin);
+            }
+
+            // Windows
+            const makeWindow = (x, z) => {
+                box(0.08, 0.7, 0.55, woodDark, x, 1.05, z, cabin);
+                const g = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.58, 0.45), glassTint);
+                g.position.set(x + (x > 0 ? 0.03 : -0.03), 1.05, z);
+                cabin.add(g);
+                box(0.03, 0.58, 0.04, woodMid, x + (x > 0 ? 0.02 : -0.02), 1.05, z, cabin);
+                box(0.03, 0.04, 0.45, woodMid, x + (x > 0 ? 0.02 : -0.02), 1.05, z, cabin);
+            };
+            makeWindow(-1.08, 0.55);
+            makeWindow(-1.08, -0.55);
+            if (!damaged) {
+                makeWindow(1.08, 0.55);
+                makeWindow(1.08, -0.55);
+            }
+
+            box(0.55, 0.45, 0.06, woodDark, -0.55, 1.25, 1.46, cabin);
+            box(0.55, 0.45, 0.06, woodDark, 0.55, 1.25, 1.46, cabin);
+            const fg1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.03), glassTint);
+            fg1.position.set(-0.55, 1.25, 1.49); cabin.add(fg1);
+            const fg2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.03), glassTint);
+            fg2.position.set(0.55, 1.25, 1.49); cabin.add(fg2);
+
+            // Interior
+            box(1.9, 0.12, 0.45, woodLight, 0, 0.35, 0.7, cabin);
+            box(1.9, 0.12, 0.45, woodLight, 0, 0.35, -0.7, cabin);
+            box(1.9, 0.55, 0.08, woodMid, 0, 0.6, 0.95, cabin);
+            box(1.9, 0.55, 0.08, woodMid, 0, 0.6, -0.95, cabin);
+            box(1.7, 0.08, 0.38, leather, 0, 0.43, 0.7, cabin);
+            box(1.7, 0.08, 0.38, leather, 0, 0.43, -0.7, cabin);
+
+            // Roof
+            box(2.35, 0.12, 3.1, woodDark, 0, 1.62, 0, cabin);
+            box(2.25, 0.1, 3.0, woodMid, 0, 1.72, 0, cabin);
+            box(2.05, 0.09, 2.85, woodLight, 0, 1.80, 0, cabin);
+            box(1.75, 0.08, 2.65, woodPanel, 0, 1.86, 0, cabin);
+            box(0.15, 0.1, 2.5, woodDark, 0, 1.93, 0, cabin);
+            for (const s of [-1, 1]) {
+                for (const z of [-1.25, 0, 1.25]) {
+                    cyl(0.05, 0.05, 1.55, 8, woodDark, s * 1.0, 0.8, z, cabin);
+                }
+            }
+            box(2.4, 0.06, 0.08, woodDark, 0, 1.58, 1.52, cabin);
+            box(2.4, 0.06, 0.08, woodDark, 0, 1.58, -1.52, cabin);
+
+            // Door
+            const door = new THREE.Group();
+            door.position.set(0.35, 0.7, -1.52);
+            door.rotation.y = damaged ? -0.85 : -0.35;
+            cabin.add(door);
+            box(0.72, 1.25, 0.07, woodMid, 0, 0, 0, door);
+            box(0.55, 0.45, 0.04, woodLight, 0, 0.28, 0.03, door);
+            box(0.55, 0.45, 0.04, woodLight, 0, -0.28, 0.03, door);
+            cyl(0.03, 0.03, 0.12, 8, metalMid, 0.28, 0, 0.06, door, Math.PI / 2);
+
+            // Driver platform
+            const frontPlatform = new THREE.Group();
+            frontPlatform.position.set(0, 0.7, 2.15);
+            carriage.add(frontPlatform);
+            box(1.9, 0.1, 0.9, woodMid, 0, 0, 0, frontPlatform);
+            box(0.08, 0.45, 0.85, woodDark, -0.9, 0.25, 0, frontPlatform);
+            box(0.08, 0.45, 0.85, woodDark, 0.9, 0.25, 0, frontPlatform);
+            box(1.9, 0.35, 0.08, woodDark, 0, 0.2, 0.42, frontPlatform);
+            box(0.7, 0.12, 0.45, woodLight, 0, 0.35, -0.15, frontPlatform);
+            box(0.7, 0.4, 0.1, woodMid, 0, 0.55, -0.35, frontPlatform);
+            box(0.65, 0.08, 0.4, leather, 0, 0.43, -0.15, frontPlatform);
+            box(1.6, 0.06, 0.35, woodDark, 0, -0.15, 0.55, frontPlatform);
+
+            // Horse shafts
+            const poleGroup = new THREE.Group();
+            poleGroup.position.set(0, 0.55, 2.6);
+            if (damaged) poleGroup.rotation.z = 0.2;
+            carriage.add(poleGroup);
+            box(0.12, 0.1, 3.2, woodDark, 0, 0, 1.4, poleGroup);
+            box(0.08, 0.07, 2.8, woodMid, -0.55, -0.05, 1.3, poleGroup);
+            box(0.08, 0.07, 2.8, woodMid, 0.55, -0.05, 1.3, poleGroup);
+            box(1.3, 0.08, 0.1, woodDark, 0, 0, 2.7, poleGroup);
+
+            // Axles
+            cyl(0.07, 0.07, 2.4, 12, woodDark, 0, 0.55, -1.35, carriage, 0, 0, Math.PI / 2);
+            cyl(0.07, 0.07, 2.4, 12, woodDark, 0, 0.55, 1.55, carriage, 0, 0, Math.PI / 2);
+
+            // Wheels
+            const createWheel = (x, z, tilt) => {
+                const wheel = new THREE.Group();
+                wheel.position.set(x, 0.55, z);
+                if (tilt) {
+                    wheel.rotation.z = tilt;
+                    wheel.position.y = 0.35;
+                }
+                const rim = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.09, 8, 24), woodDark);
+                rim.rotation.y = Math.PI / 2;
+                rim.castShadow = true;
+                wheel.add(rim);
+                const innerRim = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.05, 6, 20), woodMid);
+                innerRim.rotation.y = Math.PI / 2;
+                wheel.add(innerRim);
+                const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.22, 10), metalMid);
+                hub.rotation.z = Math.PI / 2;
+                wheel.add(hub);
+                for (let i = 0; i < 12; i++) {
+                    const angle = (i / 12) * Math.PI * 2;
+                    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.05), woodLight);
+                    spoke.position.set(0, Math.sin(angle) * 0.32, Math.cos(angle) * 0.32);
+                    spoke.rotation.x = -angle;
+                    wheel.add(spoke);
+                }
+                const tire = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.035, 6, 24), metalDark);
+                tire.rotation.y = Math.PI / 2;
+                wheel.add(tire);
+                carriage.add(wheel);
+                return wheel;
+            };
+            // Rodas: versão quebrada SEM a traseira direita (eixo exposto)
+            createWheel(-1.2, 1.55, damaged ? 0.35 : 0);
+            createWheel(1.2, 1.55, 0);
+            createWheel(-1.2, -1.35, 0);
+            if (!damaged) {
+                createWheel(1.2, -1.35, 0);
+            } else {
+                // Cubo/eixo onde a roda faltando deveria estar
+                const stub = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.08, 0.08, 0.35, 8),
+                    metalDark
+                );
+                stub.rotation.z = Math.PI / 2;
+                stub.position.set(1.2, 0.55, -1.35);
+                stub.castShadow = true;
+                carriage.add(stub);
+                const stubCap = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.12, 0.12, 0.08, 8),
+                    metalMid
+                );
+                stubCap.rotation.z = Math.PI / 2;
+                stubCap.position.set(1.35, 0.55, -1.35);
+                carriage.add(stubCap);
+
+                // Roda caída no chão ao lado
+                const loose = createWheel(0, 0, 0);
+                loose.position.set(2.2, 0.18, -1.1);
+                loose.rotation.set(1.15, 0.4, 0.35);
+            }
+
+            // Metal brackets
+            for (const s of [-1, 1]) {
+                box(0.05, 0.12, 2.6, metalDark, s * 1.1, 0.35, 0, cabin);
+                box(0.05, 0.1, 2.4, metalDark, s * 1.1, 1.35, 0, cabin);
+            }
+
+            // Lanterns
+            for (const lx of [-1.15, 1.15]) {
+                const lg = new THREE.Group();
+                lg.position.set(lx, 1.9, 1.3);
+                box(0.06, 0.06, 0.35, metalDark, 0, 0, 0.1, lg);
+                box(0.18, 0.25, 0.18, metalMid, 0, -0.2, 0.25, lg);
+                const glass = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.14, 0.2, 0.14),
+                    new THREE.MeshStandardMaterial({
+                        color: 0xffcc66, emissive: 0xaa6622, emissiveIntensity: damaged ? 0.15 : 0.45,
+                        transparent: true, opacity: 0.7
+                    })
+                );
+                glass.position.set(0, -0.2, 0.25);
+                lg.add(glass);
+                cabin.add(lg);
+            }
+
+            if (damaged) {
+                carriage.rotation.z = 0.12;
+                carriage.rotation.x = -0.06;
+                const scorched = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.4, 8, 6),
+                    new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0x331100, emissiveIntensity: 0.25, roughness: 1 })
+                );
+                scorched.position.set(-0.4, 1.2, 0.3);
+                scorched.scale.set(1.5, 0.5, 1.2);
+                carriage.add(scorched);
+            }
+
+            // mats úteis para peças da missão
+            carriage.userData._mats = { woodDark, woodMid, woodLight, metalDark, metalMid, ironMat: metalMid };
+            return carriage;
+        }
+
+        /** Roda solta (coletável da missão). */
+        _makeCarriagePartWheel() {
+            const w = new THREE.Group();
+            const woodDark = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 0.88 });
+            const woodMid = new THREE.MeshStandardMaterial({ color: 0x5c3a24, roughness: 0.85 });
+            const metalMid = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, metalness: 0.9, roughness: 0.4 });
+            const metalDark = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, metalness: 0.85, roughness: 0.45 });
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.08, 8, 20), woodDark);
+            w.add(rim);
+            const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.18, 10), metalMid);
+            hub.rotation.x = Math.PI / 2;
+            w.add(hub);
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2;
+                const sp = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.05, 0.05), woodMid);
+                sp.rotation.z = a;
+                sp.position.set(Math.cos(a) * 0.24, Math.sin(a) * 0.24, 0);
+                w.add(sp);
+            }
+            const tire = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.03, 6, 20), metalDark);
+            w.add(tire);
+            w.rotation.x = 0.55;
+            w.rotation.z = 0.25;
+            return w;
+        }
+
+        /**
          * Carruagem destruída + partes espalhadas (missão do mercador)
-         * Posição: centro do vale (perto do spawn do jogador)
          */
         _buildDestroyedCarriage() {
-            // Após a missão concluída, o mapa já nasce com a carruagem restaurada.
             if (this.carriageQuestDone) {
                 this._buildRepairedCarriage();
                 return;
             }
 
-            // Centro do mapa2 — spawn do jogador fica em (0, 6)
-            const cx = 10;
-            const cz = -8;
-            const cy = this.getTerrainHeight(cx, cz);
-
-            // ===== CARRUAGEM QUEBRADA =====
-            const cart = new THREE.Group();
+            const cx = 10, cz = -8, cy = 1.45;
+            const cart = this._createFantasyCarriage(true);
             cart.name = 'destroyed_carriage';
             cart.position.set(cx, cy, cz);
             cart.rotation.y = 0.85;
-
-            const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d2e, roughness: 0.9 });
-            const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2914, roughness: 0.92 });
-            const ironMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, metalness: 0.7, roughness: 0.45 });
-            const brokenMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 });
-
-            // Chassis (base inclinada / quebrada)
-            const chassis = new THREE.Mesh(
-                new THREE.BoxGeometry(3.6, 0.28, 1.9),
-                woodMat
-            );
-            chassis.position.set(0, 0.55, 0);
-            chassis.rotation.z = 0.18;
-            chassis.rotation.x = -0.08;
-            chassis.castShadow = true;
-            cart.add(chassis);
-
-            // Lateral esquerda intacta
-            const sideL = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 0.12), darkWood);
-            sideL.position.set(0.1, 1.05, -0.85);
-            sideL.castShadow = true;
-            cart.add(sideL);
-
-            // Lateral direita quebrada (pedaços)
-            const sideR1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.7, 0.12), brokenMat);
-            sideR1.position.set(-0.9, 0.95, 0.88);
-            sideR1.rotation.z = 0.35;
-            sideR1.castShadow = true;
-            cart.add(sideR1);
-            const sideR2 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.1), brokenMat);
-            sideR2.position.set(1.1, 0.7, 0.95);
-            sideR2.rotation.x = 0.4;
-            sideR2.rotation.y = -0.2;
-            cart.add(sideR2);
-
-            // Frente (assento do cocheiro) danificada
-            const front = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, 1.7), woodMat);
-            front.position.set(-1.7, 1.15, 0);
-            front.rotation.z = -0.25;
-            front.castShadow = true;
-            cart.add(front);
-
-            // Roda traseira esquerda (ainda no eixo, inclinada)
-            // Roda mais adequada: aro de madeira, pneu/ferro externo, cubo central e 8 raios.
-            const makeWheel = (x, y, z, rotX, rotZ, scale = 1) => {
-                const w = new THREE.Group();
-                w.position.set(x, y, z);
-                w.rotation.x = rotX || 0;
-                w.rotation.z = rotZ || 0;
-                w.scale.setScalar(scale);
-
-                const outer = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.78, 0.13, 12, 24),
-                    ironMat
-                );
-                outer.castShadow = true;
-                w.add(outer);
-
-                const woodenRim = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.62, 0.075, 10, 20),
-                    woodMat
-                );
-                woodenRim.castShadow = true;
-                w.add(woodenRim);
-
-                const hub = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.15, 0.15, 0.24, 12),
-                    darkWood
-                );
-                hub.rotation.x = Math.PI / 2;
-                hub.castShadow = true;
-                w.add(hub);
-
-                for (let i = 0; i < 8; i++) {
-                    const spoke = new THREE.Mesh(
-                        new THREE.BoxGeometry(0.58, 0.07, 0.07),
-                        woodMat
-                    );
-                    const a = (i / 8) * Math.PI * 2;
-                    spoke.rotation.z = a;
-                    spoke.position.x = Math.cos(a) * 0.31;
-                    spoke.position.y = Math.sin(a) * 0.31;
-                    spoke.castShadow = true;
-                    w.add(spoke);
-                }
-                return w;
-            };
-            cart.add(makeWheel(-1.2, 0.75, -1.05, 0.15, 0.1));
-            // Roda dianteira direita caída no chão
-            const fallenWheel = makeWheel(1.8, 0.35, 1.4, 1.2, 0.4);
-            cart.add(fallenWheel);
-
-            // Eixo quebrado no chão
-            const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8), ironMat);
-            axle.rotation.z = Math.PI / 2;
-            axle.rotation.y = 0.3;
-            axle.position.set(0.6, 0.25, 0.9);
-            cart.add(axle);
-
-            // Caixas / carga destruída
-            const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.6), darkWood);
-            crate1.position.set(0.4, 0.95, -0.2);
-            crate1.rotation.y = 0.4;
-            crate1.rotation.z = 0.2;
-            cart.add(crate1);
-            const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.45), brokenMat);
-            crate2.position.set(1.2, 0.45, 0.3);
-            crate2.rotation.x = 0.6;
-            cart.add(crate2);
-
-            // Fumaça / marcas de ataque (esferas escuras + emissive)
-            const scorched = new THREE.Mesh(
-                new THREE.SphereGeometry(0.35, 8, 6),
-                new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0x331100, emissiveIntensity: 0.3, roughness: 1 })
-            );
-            scorched.position.set(-0.5, 0.9, 0.4);
-            scorched.scale.set(1.4, 0.6, 1.1);
-            cart.add(scorched);
-
             this.scene.add(cart);
             this._groups.push(cart);
-            this.colliders.push({ x: cx, z: cz, radius: 2.8, type: 'carriage' });
+            this.colliders.push({ x: cx, z: cz, radius: 3.2, type: 'carriage' });
 
-            // ===== PARTES FALTANTES (coletáveis) =====
-            // Perto do centro, fáceis de achar ao redor da carruagem
+            const mats = cart.userData._mats || {};
+            const darkWood = mats.woodDark || new THREE.MeshStandardMaterial({ color: 0x3d2818 });
+            const ironMat = mats.metalMid || new THREE.MeshStandardMaterial({ color: 0x3a3a3a, metalness: 0.8 });
+            const woodMat = mats.woodMid || new THREE.MeshStandardMaterial({ color: 0x5c3a24 });
+
             const partDefs = [
                 { x: 22, z: 6, type: 'carriage_wheel', label: 'Roda da Carruagem' },
                 { x: -8, z: -18, type: 'carriage_axle', label: 'Eixo de Ferro' },
                 { x: 16, z: -22, type: 'carriage_chest', label: 'Baú de Carga' }
             ];
 
-            const partMats = {
-                carriage_wheel: ironMat,
-                carriage_axle: ironMat,
-                carriage_chest: darkWood
-            };
-
             for (const pd of partDefs) {
                 const py = this.getTerrainHeight(pd.x, pd.z);
                 let mesh;
                 if (pd.type === 'carriage_wheel') {
-                    mesh = makeWheel(0, 0, 0, 0.55, 0.25, 0.82);
+                    mesh = this._makeCarriagePartWheel();
                 } else if (pd.type === 'carriage_axle') {
                     mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.6, 8), ironMat);
                     mesh.rotation.z = Math.PI / 2;
@@ -1912,7 +1911,6 @@
                     value: 1,
                     baseY: py + 0.55
                 };
-                // Brilho forte para destacar
                 mesh.traverse(obj => {
                     if (obj.isMesh && obj.material) {
                         obj.material = obj.material.clone();
@@ -1920,39 +1918,22 @@
                         obj.material.emissiveIntensity = 0.28;
                     }
                 });
-                // Marcador da peça: seta flutuante apontando diretamente para ela.
-                // O marcador pertence à própria peça, então desaparece automaticamente
-                // quando a peça é coletada/removida.
+
                 const marker = new THREE.Group();
                 marker.name = `carriage_marker_${pd.type}`;
-                marker.userData = { type: 'carriage_marker', owner: pd.type };
-
                 const shaft = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.055, 0.055, 0.75, 8),
-                    new THREE.MeshBasicMaterial({
-                        color: 0xfbbf24,
-                        transparent: true,
-                        opacity: 0.95,
-                        depthWrite: false
-                    })
+                    new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.95, depthWrite: false })
                 );
                 shaft.position.y = 0.65;
                 marker.add(shaft);
-
-                // Cone apontando para baixo.
                 const arrowHead = new THREE.Mesh(
                     new THREE.ConeGeometry(0.20, 0.42, 8),
-                    new THREE.MeshBasicMaterial({
-                        color: 0xfbbf24,
-                        transparent: true,
-                        opacity: 0.98,
-                        depthWrite: false
-                    })
+                    new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.98, depthWrite: false })
                 );
                 arrowHead.rotation.z = Math.PI;
                 arrowHead.position.y = 0.18;
                 marker.add(arrowHead);
-
                 marker.position.set(0, 1.65, 0);
                 mesh.add(marker);
                 mesh.userData.marker = marker;
@@ -1961,13 +1942,6 @@
                 this.collectibles.push(mesh);
             }
 
-            // Luz de destaque na carruagem
-            const cartLight = new THREE.PointLight(0xf59e0b, 1.2, 18);
-            cartLight.position.set(cx, cy + 2.5, cz);
-            this.scene.add(cartLight);
-            this._groups.push(cartLight);
-
-            // Referência para o NPC (posição da carruagem)
             this.carriagePos = { x: cx, z: cz, y: cy };
         }
 
@@ -1980,105 +1954,32 @@
                 if (idx >= 0) this._groups.splice(idx, 1);
             }
             this.colliders = this.colliders.filter(c => c.type !== 'carriage');
-            const oldLight = this._groups.find(o => o && o.isLight && o.type === 'PointLight' && o.position && Math.abs(o.position.x - 10) < 0.1 && Math.abs(o.position.z + 8) < 0.1);
-            if (oldLight) {
-                this.scene.remove(oldLight);
-                const idx = this._groups.indexOf(oldLight);
-                if (idx >= 0) this._groups.splice(idx, 1);
+            // Remove partes restantes no mapa
+            for (let i = this.collectibles.length - 1; i >= 0; i--) {
+                const mesh = this.collectibles[i];
+                if (mesh && mesh.userData && mesh.userData.type === 'carriage_part') {
+                    this.scene.remove(mesh);
+                    this.collectibles.splice(i, 1);
+                }
             }
             if (!this.scene.getObjectByName('repaired_carriage')) this._buildRepairedCarriage();
         }
 
         _buildRepairedCarriage() {
-            const cx = 10, cz = -8;
-            const cy = this.getTerrainHeight(cx, cz);
-            const cart = new THREE.Group();
+            const cx = 10, cz = -8, cy = 1.45;
+            const cart = this._createFantasyCarriage(false);
             cart.name = 'repaired_carriage';
             cart.position.set(cx, cy, cz);
             cart.rotation.y = 0.85;
-
-            const wood = new THREE.MeshStandardMaterial({ color: 0x7b4f2f, roughness: 0.78 });
-            const darkWood = new THREE.MeshStandardMaterial({ color: 0x3d2914, roughness: 0.84 });
-            const iron = new THREE.MeshStandardMaterial({ color: 0x555555, metalness: 0.78, roughness: 0.32 });
-            const gold = new THREE.MeshStandardMaterial({ color: 0xb8862d, metalness: 0.65, roughness: 0.3 });
-
-            const base = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.32, 2.0), wood);
-            base.position.y = 0.62; base.castShadow = true; cart.add(base);
-            const floor = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.16, 1.65), darkWood);
-            floor.position.y = 0.82; floor.castShadow = true; cart.add(floor);
-
-            for (const z of [-0.86, 0.86]) {
-                const side = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.95, 0.14), wood);
-                side.position.set(0, 1.18, z); side.castShadow = true; cart.add(side);
-            }
-            const front = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 1.8), wood);
-            front.position.set(-1.72, 1.2, 0); front.castShadow = true; cart.add(front);
-            const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 1.8), wood);
-            canopy.position.set(0.25, 2.0, 0); canopy.rotation.z = -0.03; canopy.castShadow = true; cart.add(canopy);
-
-            // Banco do cocheiro
-            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 1.45), darkWood);
-            seat.position.set(-1.35, 1.65, 0); seat.castShadow = true; cart.add(seat);
-
-            // Eixo e 4 rodas iguais, alinhadas e proporcionais.
-            // As rodas ficam nas laterais da carruagem: o plano da roda é X/Y
-            // e o eixo atravessa a roda no sentido Z.
-            const makeWheel = (x, y, z) => {
-                const w = new THREE.Group();
-                w.position.set(x, y, z);
-
-                const outer = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.13, 12, 24), iron);
-                // TorusGeometry já está no plano X/Y; não girar em Y.
-                outer.castShadow = true;
-                w.add(outer);
-
-                const rim = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.075, 10, 20), wood);
-                rim.castShadow = true;
-                w.add(rim);
-
-                const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.25, 12), gold);
-                // Cylinder tem eixo Y; para atravessar a roda, alinhar no eixo Z.
-                hub.rotation.x = Math.PI / 2;
-                hub.castShadow = true;
-                w.add(hub);
-
-                for (let i = 0; i < 8; i++) {
-                    const a = i * Math.PI / 4;
-                    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.065, 0.065), wood);
-                    // Raios no mesmo plano X/Y da roda.
-                    sp.rotation.z = a;
-                    sp.position.x = Math.cos(a) * 0.31;
-                    sp.position.y = Math.sin(a) * 0.31;
-                    sp.castShadow = true;
-                    w.add(sp);
-                }
-                return w;
-            };
-            cart.add(makeWheel(-1.05, 0.78, -1.05));
-            cart.add(makeWheel(-1.05, 0.78, 1.05));
-            cart.add(makeWheel(1.05, 0.78, -1.05));
-            cart.add(makeWheel(1.05, 0.78, 1.05));
-
-            const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.25, 12), iron);
-            axle.rotation.x = Math.PI / 2; axle.position.set(0, 0.76, 0); axle.castShadow = true; cart.add(axle);
-
-            // Caixa de carga e detalhes metálicos.
-            const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.9), darkWood);
-            crate.position.set(0.65, 1.18, 0); crate.castShadow = true; cart.add(crate);
-            for (const z of [-0.47, 0.47]) {
-                const band = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 0.06), iron);
-                band.position.set(0.65, 1.18, z); cart.add(band);
-            }
-
             this.scene.add(cart);
             this._groups.push(cart);
-            this.colliders.push({ x: cx, z: cz, radius: 2.8, type: 'carriage_repaired' });
+            this.colliders.push({ x: cx, z: cz, radius: 3.2, type: 'carriage_repaired' });
             this.carriagePos = { x: cx, z: cz, y: cy };
         }
 
         _setupAtmosphere() {
             if (this.cfg.enableFog) {
-                this.scene.fog = new THREE.Fog(0x1a1a2e, 120, 300);
+                this.scene.fog = new THREE.Fog(0x1a1a2e, 80, 220);
             }
 
             // Luz ambiente suave
@@ -2139,6 +2040,12 @@
 
         update(time) {
             this._portalTime = time;
+
+            // Árvores (queda após corte)
+            if (this._trees && typeof this._trees.update === 'function') {
+                // time é em segundos no loop do mapa; dt aproximado
+                this._trees.update(0.016);
+            }
 
             // Água animada
             if (this._waterUniforms) {

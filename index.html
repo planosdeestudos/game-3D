@@ -17,6 +17,8 @@
     <script src="mapa2.js"></script>
     <script src="mapa3.js"></script>
     <script src="castelo.js"></script>
+    <script src="mapa4.js"></script>
+    <script src="dragao.js"></script>
     <script src="arvores.js"></script>
     <script src="casas.js"></script>
     <script src="barco.js"></script>
@@ -541,6 +543,7 @@
                     <button class="mobile-btn" id="btn-jump" title="Pular"><i class="fa-solid fa-up-long"></i></button>
                 </div>
                 <div class="flex gap-2">
+                    <button class="mobile-btn" id="btn-block" title="Defender"><i class="fa-solid fa-shield"></i></button>
                     <button class="mobile-btn" id="btn-interact" title="Interagir"><i class="fa-solid fa-hand"></i></button>
                     <button class="mobile-btn" id="btn-potion-mobile" title="Poção"><i class="fa-solid fa-flask"></i></button>
                 </div>
@@ -732,6 +735,14 @@
                         <input type="checkbox" id="setting-sound" checked class="w-5 h-5 accent-amber-500">
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+                        <span class="text-slate-300">Música</span>
+                        <input type="checkbox" id="setting-music" checked class="w-5 h-5 accent-amber-500">
+                    </div>
+                    <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+                        <span class="text-slate-300">Invencível <span class="text-slate-500 text-[10px]">(G)</span></span>
+                        <input type="checkbox" id="setting-invincible" class="w-5 h-5 accent-amber-500">
+                    </div>
+                    <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300"><i class="fa-solid fa-sun text-amber-400 mr-1"></i> Sempre dia</span>
                         <input type="checkbox" id="setting-always-day" class="w-5 h-5 accent-amber-500">
                     </div>
@@ -830,7 +841,10 @@
 class SoundEngine {
     constructor() {
         this.ctx = null;
-        this.muted = false;
+        this.muted = false; // mute apenas de efeitos (SFX)
+        this._musicWanted = true; // preferência do usuário para música
+        this._musicEnabled = true;
+        this._musicOn = false;
         this._lastFoot = 0;
         this._unlocked = false;
     }
@@ -846,8 +860,13 @@ class SoundEngine {
         } catch (e) {}
         return this.ctx;
     }
+    /** Garante AudioContext para efeitos — respeita mute de SFX */
     _ensure() {
         if (this.muted) return null;
+        return this._ensureCtx();
+    }
+    /** Garante AudioContext sem checar mute (usado pela música, independente do Som) */
+    _ensureCtx() {
         try {
             if (!this.ctx) this.init();
             if (!this.ctx) return null;
@@ -1025,14 +1044,293 @@ class SoundEngine {
     playWhoosh() {
         this._noise(0.22, 0.3, 500, 2000, 'bandpass');
     }
+
+    // ========== MÚSICA TEMÁTICA (medieval / fantasia — versão rica) ==========
+    startMusic() {
+        // Música é independente do mute de efeitos (Som). Só depende da preferência de música.
+        if (!this._musicEnabled) return;
+        if (this._musicOn) return;
+
+        const ctx = this._ensureCtx();
+        if (!ctx) {
+            console.warn('[Sound] AudioContext indisponível');
+            return;
+        }
+
+        try {
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+            this._musicOn = true;
+            this._musicNodes = [];
+            const now = ctx.currentTime;
+
+            // Master mais alto
+            const master = ctx.createGain();
+            master.gain.setValueAtTime(0.0001, now);
+            master.gain.linearRampToValueAtTime(0.45, now + 1.8);
+            master.connect(ctx.destination);
+            this._musicMaster = master;
+            this._musicNodes.push(master);
+
+            // Delay/eco leve (sensação de espaço)
+            const delay = ctx.createDelay(1.2);
+            delay.delayTime.value = 0.28;
+            const delayFilter = ctx.createBiquadFilter();
+            delayFilter.type = 'lowpass';
+            delayFilter.frequency.value = 2200;
+            const delayGain = ctx.createGain();
+            delayGain.gain.value = 0.32;
+            const fb = ctx.createGain();
+            fb.gain.value = 0.28;
+            delay.connect(delayFilter);
+            delayFilter.connect(delayGain);
+            delayGain.connect(master);
+            delayGain.connect(fb);
+            fb.connect(delay);
+            this._musicNodes.push(delay, delayFilter, delayGain, fb);
+
+            const bus = ctx.createGain();
+            bus.gain.value = 1.0;
+            bus.connect(master);
+            bus.connect(delay);
+            this._musicNodes.push(bus);
+
+            const makeOsc = (freq, vol, type, dest, detune = 0) => {
+                const o = ctx.createOscillator();
+                const g = ctx.createGain();
+                o.type = type || 'sine';
+                o.frequency.setValueAtTime(freq, now);
+                if (detune) o.detune.setValueAtTime(detune, now);
+                g.gain.setValueAtTime(vol, now);
+                o.connect(g);
+                g.connect(dest);
+                o.start(now);
+                this._musicNodes.push(o, g);
+                return { o, g };
+            };
+
+            // === DRONES (mais fortes + desafinação) ===
+            makeOsc(55.00, 0.42, 'sine', bus);
+            makeOsc(55.00, 0.20, 'sine', bus, 8);
+            makeOsc(82.41, 0.26, 'sine', bus);
+            makeOsc(82.41, 0.10, 'sine', bus, -5);
+            makeOsc(110.0, 0.16, 'triangle', bus);
+            makeOsc(164.81, 0.08, 'sine', bus);
+
+            // === PADS (camadas) ===
+            const padNotes = [
+                { f: 164.81, v: 0.08 },
+                { f: 220.00, v: 0.11 },
+                { f: 261.63, v: 0.08 },
+                { f: 329.63, v: 0.09 },
+                { f: 392.00, v: 0.06 },
+                { f: 440.00, v: 0.05 }
+            ];
+            padNotes.forEach((p, i) => {
+                const { g } = makeOsc(p.f, p.v, i % 2 === 0 ? 'sine' : 'triangle', bus, (i - 2.5) * 4);
+                const lfo = ctx.createOscillator();
+                const lfoG = ctx.createGain();
+                lfo.frequency.value = 0.05 + i * 0.018;
+                lfoG.gain.value = p.v * 0.4;
+                lfo.connect(lfoG);
+                lfoG.connect(g.gain);
+                lfo.start(now);
+                this._musicNodes.push(lfo, lfoG);
+            });
+
+            // === PULSO RÍTMICO (tambor longe + textura) ===
+            const pulseGain = ctx.createGain();
+            pulseGain.gain.setValueAtTime(0.0001, now);
+            pulseGain.gain.linearRampToValueAtTime(1.0, now + 3.0);
+            pulseGain.connect(bus);
+            this._musicNodes.push(pulseGain);
+
+            const schedulePulse = () => {
+                if (!this._musicOn || !this.ctx) return;
+                const t = this.ctx.currentTime;
+                for (let i = 0; i < 18; i++) {
+                    const start = t + i * 1.12;
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = 'sine';
+                    o.frequency.setValueAtTime(68, start);
+                    o.frequency.exponentialRampToValueAtTime(36, start + 0.2);
+                    g.gain.setValueAtTime(0.0001, start);
+                    g.gain.linearRampToValueAtTime(0.20, start + 0.025);
+                    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.38);
+                    o.connect(g);
+                    g.connect(pulseGain);
+                    o.start(start);
+                    o.stop(start + 0.42);
+                }
+                // textura de hi-hat bem leve
+                for (let i = 0; i < 36; i++) {
+                    const start = t + i * 0.56;
+                    const n = Math.max(1, Math.floor(ctx.sampleRate * 0.035));
+                    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+                    const d = buf.getChannelData(0);
+                    for (let j = 0; j < n; j++) d[j] = (Math.random() * 2 - 1) * (1 - j / n);
+                    const src = ctx.createBufferSource();
+                    src.buffer = buf;
+                    const f = ctx.createBiquadFilter();
+                    f.type = 'highpass';
+                    f.frequency.value = 4500;
+                    const g = ctx.createGain();
+                    g.gain.setValueAtTime(0.045, start);
+                    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.035);
+                    src.connect(f);
+                    f.connect(g);
+                    g.connect(pulseGain);
+                    src.start(start);
+                }
+                this._pulseTimeout = setTimeout(() => { if (this._musicOn) schedulePulse(); }, 19500);
+            };
+            setTimeout(() => { if (this._musicOn) schedulePulse(); }, 600);
+
+            // === MELODIA + HARMORIA (mais viva e alta) ===
+            const scale = [220, 246.94, 261.63, 293.66, 329.63, 369.99, 392, 440, 493.88, 523.25];
+            const melGain = ctx.createGain();
+            melGain.gain.setValueAtTime(0.0001, now);
+            melGain.gain.linearRampToValueAtTime(1.0, now + 2.0);
+            melGain.connect(bus);
+            this._musicNodes.push(melGain);
+
+            const playNote = (freq, start, dur, vol, type = 'triangle') => {
+                try {
+                    const o = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    o.type = type;
+                    o.frequency.setValueAtTime(freq, start);
+                    g.gain.setValueAtTime(0.0001, start);
+                    g.gain.linearRampToValueAtTime(vol, start + 0.05);
+                    g.gain.setValueAtTime(vol * 0.88, start + dur * 0.45);
+                    g.gain.exponentialRampToValueAtTime(0.0001, start + Math.max(0.12, dur));
+                    o.connect(g);
+                    g.connect(melGain);
+                    o.start(start);
+                    o.stop(start + dur + 0.06);
+                } catch (e) {}
+            };
+
+            const phrases = [
+                [
+                    [0.0, 0, 1.3, 0.24], [1.4, 2, 0.85, 0.20], [2.4, 4, 1.15, 0.22],
+                    [3.8, 5, 1.5, 0.25], [5.5, 3, 0.95, 0.18], [6.7, 4, 1.2, 0.21],
+                    [8.2, 7, 1.7, 0.24], [10.2, 5, 1.0, 0.19], [11.5, 2, 1.3, 0.18],
+                    [13.2, 0, 2.1, 0.22]
+                ],
+                [
+                    [0.0, 4, 1.15, 0.22], [1.3, 5, 0.75, 0.18], [2.2, 7, 1.25, 0.24],
+                    [3.7, 9, 1.4, 0.23], [5.4, 7, 0.95, 0.19], [6.6, 5, 1.15, 0.18],
+                    [8.0, 4, 1.5, 0.21], [9.9, 2, 1.2, 0.17], [11.5, 0, 1.9, 0.20]
+                ],
+                [
+                    [0.0, 2, 0.65, 0.20], [0.85, 4, 0.65, 0.18], [1.7, 5, 0.85, 0.21],
+                    [2.8, 7, 1.05, 0.23], [4.1, 5, 0.65, 0.18], [5.0, 4, 0.75, 0.19],
+                    [6.0, 2, 0.95, 0.17], [7.3, 0, 1.3, 0.21], [9.0, 3, 1.15, 0.18],
+                    [10.4, 5, 1.4, 0.22], [12.1, 4, 1.7, 0.20]
+                ],
+                [
+                    [0.0, 7, 1.9, 0.22], [2.4, 5, 1.4, 0.18], [4.3, 4, 1.7, 0.20],
+                    [6.5, 2, 1.5, 0.17], [8.5, 0, 2.3, 0.20], [11.3, 4, 1.9, 0.18]
+                ]
+            ];
+
+            const harmony = [
+                [[0.35, 0, 1.9, 0.11], [3.4, 4, 2.1, 0.10], [7.3, 2, 2.3, 0.11], [11.2, 0, 2.6, 0.10]],
+                [[0.4, 2, 1.9, 0.10], [3.3, 5, 1.9, 0.11], [6.8, 4, 2.1, 0.10], [10.8, 0, 2.4, 0.10]],
+                [[0.35, 0, 1.7, 0.10], [2.9, 2, 1.9, 0.11], [6.3, 4, 1.9, 0.10], [10.2, 0, 2.4, 0.11]],
+                [[0.5, 4, 2.4, 0.10], [3.8, 2, 2.4, 0.09], [7.6, 0, 2.9, 0.10]]
+            ];
+
+            let phraseIdx = 0;
+            const schedulePhrase = () => {
+                if (!this._musicOn || !this.ctx) return;
+                const t0 = this.ctx.currentTime + 0.1;
+                const phrase = phrases[phraseIdx % phrases.length];
+                const harm = harmony[phraseIdx % harmony.length];
+
+                phrase.forEach(([beat, idx, dur, vol]) => {
+                    const f = scale[idx % scale.length];
+                    playNote(f, t0 + beat * 0.60, dur * 0.56, vol, 'triangle');
+                    if (idx >= 4) {
+                        playNote(f * 2, t0 + beat * 0.60 + 0.03, dur * 0.38, vol * 0.38, 'sine');
+                    }
+                });
+                harm.forEach(([beat, idx, dur, vol]) => {
+                    playNote(scale[idx % scale.length] * 0.5, t0 + beat * 0.60, dur * 0.58, vol, 'sine');
+                });
+
+                phraseIdx++;
+                this._musicTimeout = setTimeout(() => {
+                    if (this._musicOn) schedulePhrase();
+                }, 15500);
+            };
+
+            this._musicTimeout = setTimeout(() => {
+                if (this._musicOn) schedulePhrase();
+            }, 900);
+
+            console.log('[Sound] Música temática (rica) iniciada');
+        } catch (e) {
+            console.warn('[Sound] Falha ao iniciar música:', e);
+            this._musicOn = false;
+        }
+    }
+
+    stopMusic() {
+        this._musicOn = false;
+        if (this._musicTimeout) {
+            clearTimeout(this._musicTimeout);
+            this._musicTimeout = null;
+        }
+        if (this._pulseTimeout) {
+            clearTimeout(this._pulseTimeout);
+            this._pulseTimeout = null;
+        }
+        if (this._musicMaster && this.ctx) {
+            try {
+                const t = this.ctx.currentTime;
+                this._musicMaster.gain.cancelScheduledValues(t);
+                this._musicMaster.gain.setValueAtTime(this._musicMaster.gain.value, t);
+                this._musicMaster.gain.linearRampToValueAtTime(0.0001, t + 1.0);
+            } catch (e) {}
+        }
+        setTimeout(() => {
+            if (this._musicNodes) {
+                this._musicNodes.forEach(n => {
+                    try { if (typeof n.stop === 'function') n.stop(); } catch (e) {}
+                    try { if (typeof n.disconnect === 'function') n.disconnect(); } catch (e) {}
+                });
+                this._musicNodes = [];
+            }
+            this._musicMaster = null;
+        }, 1200);
+    }
+
+    setMusicEnabled(on) {
+        this._musicWanted = !!on;
+        // Música independente do mute de efeitos (Som)
+        this._musicEnabled = !!on;
+        if (this._musicEnabled) {
+            this.startMusic();
+        } else {
+            this.stopMusic();
+        }
+    }
 }
 const Sound = new SoundEngine();
 window.Sound = Sound;
 
-// Desbloqueia áudio no primeiro gesto do usuário (obrigatório no mobile/iOS)
+// Desbloqueia áudio no primeiro gesto do usuário (obrigatório no navegador)
 (function unlockAudioOnce() {
     const unlock = () => {
-        try { Sound.init(); } catch (e) {}
+        try {
+            Sound.init();
+            if (Sound.ctx && Sound.ctx.state === 'suspended') {
+                Sound.ctx.resume().catch(() => {});
+            }
+        } catch (e) {}
         ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(ev =>
             document.removeEventListener(ev, unlock, true)
         );
@@ -1497,33 +1795,68 @@ class GameEngine {
 
     /**
      * Ponto de spawn DEFINITIVO por mapa.
-     * Mapa 1 (vila): logo dentro do portão leste (entrada da vila).
+     * Sempre na frente do portão de entrada/saída (não no centro do mapa).
      */
-    getMapSpawnPosition(mapId) {
+    getMapSpawnPosition(mapId, opts) {
         const id = mapId != null ? mapId : this.mapId;
         const world = this.world;
+        const cfg = (world && world.cfg) ? world.cfg : {};
         const h = (x, z) => (world && typeof world.getTerrainHeight === 'function')
             ? world.getTerrainHeight(x, z) : 2;
+        const from = opts && opts.from;
+
+        // Helper: ponto logo DENTRO do portão (raio - margem)
+        const atGate = (angle, radius, margin) => {
+            const R = radius || 100;
+            const m = margin != null ? margin : 12;
+            const a = angle != null ? angle : 0;
+            const x = Math.sin(a) * (R - m);
+            const z = Math.cos(a) * (R - m);
+            return { x, y: h(x, z) + 0.1, z, yaw: a + Math.PI };
+        };
 
         if (id === 2) {
-            return { x: 0, y: h(0, 8), z: 8 };
+            // Vale Selvagem — na frente do portão que volta à vila (leste)
+            const R = cfg.wallRadius || 110;
+            const a = cfg.gateAngle != null ? cfg.gateAngle : Math.PI / 2;
+            return atGate(a, R, 12);
         }
         if (id === 3) {
-            return { x: 0, y: h(0, 6), z: 6 };
+            // Castelo — na frente do portão sul (saída para a vila)
+            const R = cfg.wallRadius || 88;
+            const a = cfg.gateAngle != null ? cfg.gateAngle : Math.PI;
+            return atGate(a, R, 12);
         }
-        // Mapa 1 — mesmo ponto da pré-visualização do menu / Continuar
-        // (0, 8) na praça da vila, ao norte do poço
+
+        // Mapa 1 (vila)
+        const R = cfg.wallRadius || 130;
+        if (from === 'map2' || from === 2) {
+            // Voltou do vale → portão leste
+            const a = cfg.gateAngle != null ? cfg.gateAngle : Math.PI / 2;
+            return atGate(a, R, 10);
+        }
+        if (from === 'map3' || from === 3 || from === 'castle') {
+            // Voltou do castelo → portão do castelo (gate2)
+            const a = cfg.gate2Angle != null ? cfg.gate2Angle : 2.2;
+            return atGate(a, R, 10);
+        }
+        if (from === 'cave') {
+            // Voltou da caverna → portão oeste
+            return atGate(cfg.gate3Angle, R, 10);
+        }
+        // Início / menu — praça da vila
         const x = 0, z = 8;
         return { x, y: h(x, z) + 0.1, z };
     }
 
     /** Teleporta o jogador para o spawn do mapa atual (ou mapId informado). */
-    placePlayerAtSpawn(mapId) {
+    placePlayerAtSpawn(mapId, opts) {
         if (!this.player) return;
-        const p = this.getMapSpawnPosition(mapId);
+        const p = this.getMapSpawnPosition(mapId, opts);
         this.player.position.set(p.x, p.y, p.z);
         if (this.player.velocity && this.player.velocity.set) this.player.velocity.set(0, 0, 0);
         if (this.player.group) this.player.group.position.copy(this.player.position);
+        if (this.orbitCam && p.yaw != null) this.orbitCam.yaw = p.yaw;
     }
 
     /**
@@ -1615,6 +1948,91 @@ class GameEngine {
         this.moonLight.position.set(-40, 60, -30);
         this.scene.add(this.moonLight);
 
+        // ===== Sol visual + Nuvens =====
+        this.sunMesh = (() => {
+            const g = new THREE.Group();
+            g.name = 'sunVisual';
+            // Núcleo brilhante
+            const core = new THREE.Mesh(
+                new THREE.SphereGeometry(6.5, 16, 16),
+                new THREE.MeshBasicMaterial({ color: 0xfff0c0, fog: false })
+            );
+            g.add(core);
+            // Halo interno
+            const halo1 = new THREE.Mesh(
+                new THREE.SphereGeometry(9.5, 16, 16),
+                new THREE.MeshBasicMaterial({
+                    color: 0xffdd66,
+                    transparent: true,
+                    opacity: 0.45,
+                    fog: false,
+                    depthWrite: false
+                })
+            );
+            g.add(halo1);
+            // Halo externo (glow)
+            const halo2 = new THREE.Mesh(
+                new THREE.SphereGeometry(14, 12, 12),
+                new THREE.MeshBasicMaterial({
+                    color: 0xffaa33,
+                    transparent: true,
+                    opacity: 0.18,
+                    fog: false,
+                    depthWrite: false
+                })
+            );
+            g.add(halo2);
+            g.position.set(50, 90, 40);
+            this.scene.add(g);
+            return g;
+        })();
+
+        this.cloudGroup = (() => {
+            const group = new THREE.Group();
+            group.name = 'clouds';
+            const cloudMat = new THREE.MeshBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.78,
+                fog: false,
+                depthWrite: false
+            });
+            // Gera várias nuvens simples (clusters de esferas)
+            const cloudCount = 14;
+            for (let i = 0; i < cloudCount; i++) {
+                const cloud = new THREE.Group();
+                const parts = 4 + (i % 4);
+                for (let j = 0; j < parts; j++) {
+                    const r = 4 + Math.random() * 7;
+                    const blob = new THREE.Mesh(
+                        new THREE.SphereGeometry(r, 8, 8),
+                        cloudMat
+                    );
+                    blob.position.set(
+                        (Math.random() - 0.5) * 18,
+                        (Math.random() - 0.3) * 4,
+                        (Math.random() - 0.5) * 10
+                    );
+                    blob.scale.y = 0.45 + Math.random() * 0.25;
+                    cloud.add(blob);
+                }
+                // Posição inicial espalhada no céu
+                const ang = (i / cloudCount) * Math.PI * 2 + Math.random() * 0.4;
+                const radius = 90 + Math.random() * 70;
+                cloud.position.set(
+                    Math.cos(ang) * radius,
+                    55 + Math.random() * 35,
+                    Math.sin(ang) * radius
+                );
+                cloud.userData.speed = 1.8 + Math.random() * 2.5;
+                cloud.userData.baseY = cloud.position.y;
+                cloud.userData.phase = Math.random() * Math.PI * 2;
+                group.add(cloud);
+            }
+            this.scene.add(group);
+            return group;
+        })();
+
         const upd = async (pct, msg) => {
             document.getElementById('loading-bar').style.width = pct + '%';
             document.getElementById('loading-percentage').textContent = pct + '%';
@@ -1656,6 +2074,8 @@ class GameEngine {
             }
         });
         await this.enemyManager.spawn(upd);
+
+        // Boss final removido do game
 
         this.questManager = new QuestManager();
         this.particles = new ParticleSystem(this.scene);
@@ -1759,6 +2179,13 @@ class GameEngine {
             if (e.code === 'KeyC') this.toggleCharacter();
             if (e.code === 'KeyK') this.toggleSkills();
             if (e.code === 'KeyV') this.toggleFirstPersonView();
+            // G — invencibilidade (não leva dano)
+            if (e.code === 'KeyG') {
+                if (this.player && typeof this.player.toggleInvincible === 'function') {
+                    const on = this.player.toggleInvincible();
+                    this.showToast(on ? 'Invencibilidade ON' : 'Invencibilidade OFF', on ? 'amber' : 'slate');
+                }
+            }
             if (e.code === 'Digit1') this.tryCastSpell('fireball');
             if (e.code === 'Digit2') this.tryCastSpell('lightning');
             if (e.code === 'Digit3') this.tryCastSpell('heal');
@@ -1768,8 +2195,12 @@ class GameEngine {
         });
         window.addEventListener('keyup', e => { this.keys[e.code] = false; });
         this._bindSpellHotbar();
+        // Escudo: segurar botão direito (ou F)
+        window.addEventListener('contextmenu', e => e.preventDefault());
+        window.addEventListener('mouseup', e => { if (e.button === 2) this.keys.Block = false; });
         window.addEventListener('mousedown', e => {
             if (!this.gameStarted || this.isPaused) return;
+            if (e.button === 2) this.keys.Block = true;
             if (e.button === 0) {
                 if (document.pointerLockElement !== document.body) {
                     Sound.init();
@@ -1814,6 +2245,7 @@ class GameEngine {
         };
         bindHold('btn-sprint', 'ShiftLeft');
         bindHold('btn-jump', 'Space');
+        bindHold('btn-block', 'Block');
 
         // Ataque
         document.getElementById('btn-attack')?.addEventListener('touchstart', e => {
@@ -2162,7 +2594,15 @@ class GameEngine {
 
     startGame(cont) {
         Sound.init();
-        setTimeout(() => { try { Sound.playPickup(); } catch (e) {} }, 120);
+        // Inicia música temática ao começar o jogo
+        setTimeout(() => {
+            try {
+                if (Sound._musicEnabled) {
+                    Sound.startMusic();
+                }
+                Sound.playPickup();
+            } catch (e) {}
+        }, 150);
         document.getElementById('main-menu').classList.add('hidden');
         document.getElementById('hud').classList.remove('hidden');
         document.getElementById('mobile-controls').classList.remove('hidden');
@@ -2408,6 +2848,8 @@ class GameEngine {
     }
 
     updateDayNight(dt) {
+        // Caverna do Dragão tem céu próprio (mapa4.js)
+        if (DragonCave.atmosphere(this)) return;
         // Sempre dia: trava o ciclo no meio do dia e desativa a noite
         if (this.alwaysDay) {
             this.dayTime = 0.35; // ~8:24 AM — sol alto
@@ -2417,6 +2859,8 @@ class GameEngine {
         const angle = this.dayTime * Math.PI * 2;
         this.sunLight.position.x = Math.cos(angle) * 120;
         this.sunLight.position.y = Math.sin(angle) * 120;
+        // Mantém o sol um pouco "à frente" no eixo Z para profundidade
+        this.sunLight.position.z = Math.sin(angle * 0.5) * 40;
         const day = this.alwaysDay || this.sunLight.position.y > 0;
         if (day) {
             const s = this.alwaysDay ? 1 : Math.sin(angle);
@@ -2434,6 +2878,56 @@ class GameEngine {
             this.scene.background.setHex(0x0a0e1a);
             this.scene.fog.density = 0.009;
         }
+
+        // Atualiza posição e visibilidade do sol visual (relativo à câmera)
+        if (this.sunMesh) {
+            const cam = this.camera;
+            if (cam) {
+                this.sunMesh.position.set(
+                    cam.position.x + this.sunLight.position.x,
+                    this.sunLight.position.y,
+                    cam.position.z + this.sunLight.position.z
+                );
+            } else {
+                this.sunMesh.position.copy(this.sunLight.position);
+            }
+            // Escala sutil pulsante
+            const pulse = 1 + Math.sin(performance.now() * 0.0015) * 0.04;
+            this.sunMesh.scale.setScalar(pulse);
+            this.sunMesh.visible = day;
+            // Escurece levemente no nascer/pôr do sol
+            if (day && !this.alwaysDay) {
+                const elev = Math.max(0, Math.sin(angle));
+                const warm = elev < 0.35;
+                const core = this.sunMesh.children[0];
+                if (core && core.material) {
+                    core.material.color.setHex(warm ? 0xff8844 : 0xfff0c0);
+                }
+            }
+        }
+
+        // Anima nuvens (derivam lentamente + leve flutuação, seguem a câmera no XZ)
+        if (this.cloudGroup) {
+            this.cloudGroup.visible = day;
+            const t = performance.now() * 0.001;
+            const cx = this.camera ? this.camera.position.x : 0;
+            const cz = this.camera ? this.camera.position.z : 0;
+            for (let i = 0; i < this.cloudGroup.children.length; i++) {
+                const c = this.cloudGroup.children[i];
+                const spd = c.userData.speed || 2;
+                c.position.x += spd * dt * 0.35;
+                // Reposiciona quando sai do horizonte (relativo à câmera)
+                const localX = c.position.x - cx;
+                if (localX > 200) {
+                    c.position.x = cx - 200 - Math.random() * 40;
+                    c.position.z = cz + (Math.random() - 0.5) * 220;
+                } else if (localX < -220) {
+                    c.position.x = cx + 180 + Math.random() * 30;
+                }
+                c.position.y = c.userData.baseY + Math.sin(t * 0.4 + c.userData.phase) * 1.8;
+            }
+        }
+
         // Postes da vila: acendem só à noite (nunca com sempre dia)
         if (this.world && this.world._lamps && typeof this.world._lamps.setNight === 'function') {
             this.world._lamps.setNight(!day);
@@ -2561,9 +3055,19 @@ class GameEngine {
                     document.getElementById('interaction-text').textContent = 'Portão → Castelo Abandonado';
                     el.classList.remove('opacity-0', 'translate-y-4');
                     found = true;
+                } else if (nearGate(cfg.gate3Angle, cfg.gate3HalfAngle, cfg.gate3Width)) {
+                    document.getElementById('interaction-text').textContent = 'Portão → Caverna do Dragão';
+                    el.classList.remove('opacity-0', 'translate-y-4');
+                    found = true;
                 }
             } else if (this.mapId === 2) {
                 if (nearGate(cfg.gateAngle != null ? cfg.gateAngle : Math.PI / 2, cfg.gateHalfAngle, cfg.gateWidth)) {
+                    document.getElementById('interaction-text').textContent = 'Portão → Vila';
+                    el.classList.remove('opacity-0', 'translate-y-4');
+                    found = true;
+                }
+            } else if (this.mapId === 5) {
+                if (nearGate(cfg.gateAngle, cfg.gateHalfAngle, cfg.gateWidth)) {
                     document.getElementById('interaction-text').textContent = 'Portão → Vila';
                     el.classList.remove('opacity-0', 'translate-y-4');
                     found = true;
@@ -2614,6 +3118,11 @@ class GameEngine {
                 this.transitionToMap3();
                 return;
             }
+            // Portão oeste → Caverna do Dragão
+            if (checkGate(cfg, cfg.gate3Angle, cfg.gate3HalfAngle, cfg.gate3Width)) {
+                DragonCave.enter(this);
+                return;
+            }
         } else if (this.mapId === 2) {
             // Volta à vila pelo portão do vale
             const cfg = this.world.cfg || {};
@@ -2625,6 +3134,11 @@ class GameEngine {
             const cfg = this.world.cfg || {};
             if (checkGate(cfg, cfg.gateAngle != null ? cfg.gateAngle : Math.PI, cfg.gateHalfAngle, cfg.gateWidth)) {
                 this.transitionToMap1FromCastle();
+            }
+        } else if (this.mapId === 5) {
+            const cfg = this.world.cfg;
+            if (checkGate(cfg, cfg.gateAngle, cfg.gateHalfAngle, cfg.gateWidth)) {
+                DragonCave.leave(this);
             }
         } else if (this.mapId === 4) {
             // Interior do keep: colisão com porta de teleporte → muda de andar
@@ -2819,11 +3333,12 @@ class GameEngine {
             this.player.world = this.world;
             this.mapId = 2;
 
-            // Spawn no centro da clareira
-            const sx = 0, sz = 6;
-            const sy = this.world.getTerrainHeight(sx, sz);
-            this.player.position.set(sx, sy, sz);
+            // Spawn na frente do portão que leva de volta à vila (não no centro)
+            const spawn = this.getMapSpawnPosition(2);
+            this.player.position.set(spawn.x, spawn.y, spawn.z);
+            if (this.player.velocity && this.player.velocity.set) this.player.velocity.set(0, 0, 0);
             if (this.player.group) this.player.group.position.copy(this.player.position);
+            if (this.orbitCam && spawn.yaw != null) this.orbitCam.yaw = spawn.yaw;
 
             // Bandidos do Vale Selvagem (bandidos.js)
             const hitCb = (dmg) => {
@@ -2882,6 +3397,15 @@ class GameEngine {
         if (!this._carriageQuest) {
             this._carriageQuest = { collected: 0, status: 'available', need: 3 };
         }
+
+        // Garante um único Garrick na cena (evita nome duplicado)
+        if (this._carriageNpcMesh) {
+            this.scene.remove(this._carriageNpcMesh);
+            this._carriageNpcMesh = null;
+        }
+        const oldG = this.scene.getObjectByName('npc_garrick');
+        if (oldG) this.scene.remove(oldG);
+        this.npcs = (this.npcs || []).filter(n => n && n.id !== 'npc_garrick');
 
         const pos = (this.world && this.world.carriagePos)
             ? this.world.carriagePos
@@ -2967,14 +3491,30 @@ class GameEngine {
         mesh.add(marker);
         }
 
-        // Nome acima da cabeça.
-        if (typeof createNPCNameSprite === 'function') {
-            const label = createNPCNameSprite('GARRICK', 'Mercador de Estrada');
+        // Nome: createNPCNameSprite retorna Plane (Mesh), não Sprite.
+        // O mercador já adiciona o label — remove duplicatas e só cria se faltar.
+        const namePlanes = [];
+        mesh.traverse((o) => {
+            if (!o.isMesh || !o.material) return;
+            const mat = o.material;
+            if (mat.map && mat.transparent && o.geometry && o.geometry.type === 'PlaneGeometry') {
+                namePlanes.push(o);
+            }
+        });
+        // Mantém só o primeiro label; remove o resto
+        for (let i = 1; i < namePlanes.length; i++) {
+            if (namePlanes[i].parent) namePlanes[i].parent.remove(namePlanes[i]);
+        }
+        if (namePlanes.length === 0 && typeof createNPCNameSprite === 'function') {
+            const label = createNPCNameSprite('Garrick', 'Mercador de Estrada');
             if (label) {
                 label.name = 'garrick_name';
-                label.position.y = 2.75;
+                label.position.y = 2.55;
                 mesh.add(label);
             }
+        } else if (namePlanes[0]) {
+            namePlanes[0].name = 'garrick_name';
+            namePlanes[0].position.y = 2.55;
         }
 
         this.scene.add(mesh);
@@ -3040,6 +3580,19 @@ class GameEngine {
         if (q.status === 'ready') {
             // Entrega
             q.status = 'done';
+            // Remove peças da carruagem do inventário
+            if (Array.isArray(this.inventory)) {
+                this.inventory = this.inventory.filter(it => {
+                    if (!it) return false;
+                    const t = (it.type || '') + '';
+                    const n = (it.name || '') + '';
+                    const id = (it.id || '') + '';
+                    if (t === 'carriage_part' || t.indexOf('carriage') >= 0) return false;
+                    if (/roda|eixo|ba[uú].*carga|carriage/i.test(n)) return false;
+                    if (/carriage_/i.test(id)) return false;
+                    return true;
+                });
+            }
             // Concluiu a missão: remove o ! do Garrick e troca imediatamente
             // a carruagem destruída pela versão restaurada.
             const missionMarker = this.scene.getObjectByName('garrick_marker');
@@ -3109,8 +3662,12 @@ class GameEngine {
             this.player.world = this.world;
             this.mapId = 1;
 
-            // Spawn definitivo: entrada da vila
-            this.placePlayerAtSpawn(1);
+            // Spawn na frente do portão leste (voltando do vale)
+            const spawn = this.getMapSpawnPosition(1, { from: 'map2' });
+            this.player.position.set(spawn.x, spawn.y, spawn.z);
+            if (this.player.velocity && this.player.velocity.set) this.player.velocity.set(0, 0, 0);
+            if (this.player.group) this.player.group.position.copy(this.player.position);
+            if (this.orbitCam && spawn.yaw != null) this.orbitCam.yaw = spawn.yaw;
 
             // NPCs e inimigos de volta
             this.setupNPCs();
@@ -3186,17 +3743,8 @@ class GameEngine {
             this.player.world = this.world;
             this.mapId = 3;
 
-            // Spawn bem na frente do portão da vila (entrada natural)
-            const cfg3 = this.world.cfg || {};
-            const R3 = cfg3.wallRadius || 88;
-            const gateA3 = cfg3.gateAngle != null ? cfg3.gateAngle : Math.PI;
-            const sx = Math.sin(gateA3) * (R3 - 12);
-            const sz = Math.cos(gateA3) * (R3 - 12);
-            const sy = this.world.getTerrainHeight(sx, sz);
-            this.player.position.set(sx, sy, sz);
-            if (this.player.velocity) this.player.velocity.set(0, 0, 0);
-            if (this.player.group) this.player.group.position.copy(this.player.position);
-            if (this.orbitCam) this.orbitCam.yaw = gateA3;
+            // Spawn na frente do portão sul (saída para a vila)
+            this.placePlayerAtSpawn(3);
 
             // Esqueletos do castelo
             const spawns = (typeof this.world.getCastleSpawns === 'function')
@@ -3266,15 +3814,8 @@ class GameEngine {
             this.player.world = this.world;
             this.mapId = 1;
 
-            // Spawn logo dentro do portão do castelo (gate2 — terreno seco)
-            const cfg = this.world.cfg || {};
-            const R = cfg.wallRadius || 130;
-            const gateA = cfg.gate2Angle != null ? cfg.gate2Angle : 2.2;
-            const sx = Math.sin(gateA) * (R - 10);
-            const sz = Math.cos(gateA) * (R - 10);
-            const sy = this.world.getTerrainHeight(sx, sz);
-            this.player.position.set(sx, sy, sz);
-            if (this.player.group) this.player.group.position.copy(this.player.position);
+            // Spawn logo dentro do portão do castelo (gate2)
+            this.placePlayerAtSpawn(1, { from: 'castle' });
 
             this.setupNPCs();
             await this.setupBlacksmithShop();
@@ -3418,17 +3959,17 @@ class GameEngine {
             this.player.world = this.world;
             this.mapId = 3;
 
-            // Spawn bem na frente do portão da vila
-            const cfg3b = this.world.cfg || {};
-            const R3b = cfg3b.wallRadius || 88;
-            const gateA3b = cfg3b.gateAngle != null ? cfg3b.gateAngle : Math.PI;
-            const sx = Math.sin(gateA3b) * (R3b - 12);
-            const sz = Math.cos(gateA3b) * (R3b - 12);
+            // Spawn na frente da porta do keep (face sul)
+            const dp = (typeof this.world.getCastleDoorPoint === 'function')
+                ? this.world.getCastleDoorPoint()
+                : { x: 0, z: -16 };
+            const sx = dp.x;
+            const sz = dp.z - 1.5;
             const sy = this.world.getTerrainHeight(sx, sz);
             this.player.position.set(sx, sy, sz);
             if (this.player.velocity) this.player.velocity.set(0, 0, 0);
             if (this.player.group) this.player.group.position.copy(this.player.position);
-            if (this.orbitCam) this.orbitCam.yaw = gateA3b;
+            if (this.orbitCam) this.orbitCam.yaw = Math.PI; // olhando para o keep (norte)
 
             const spawns = (typeof this.world.getCastleSpawns === 'function')
                 ? this.world.getCastleSpawns()
@@ -3846,7 +4387,21 @@ class GameEngine {
                 if (!c || !c.position || !c.userData) continue;
                 if (!c.userData.opened && pp.distanceTo(c.position) < distChest) {
                     c.userData.opened = true;
-                    if (c.children && c.children[0] && c.children[0].material) {
+                    // Anima a tampa abrindo
+                    const lid = c.userData.lidPivot;
+                    if (lid) {
+                        const start = performance.now();
+                        const from = lid.rotation.x;
+                        const to = -2.0; // ~115 graus aberta
+                        const dur = 700;
+                        const tick = (now) => {
+                            const t = Math.min(1, (now - start) / dur);
+                            const ease = 1 - Math.pow(1 - t, 3);
+                            lid.rotation.x = from + (to - from) * ease;
+                            if (t < 1) requestAnimationFrame(tick);
+                        };
+                        requestAnimationFrame(tick);
+                    } else if (c.children && c.children[0] && c.children[0].material) {
                         c.children[0].material.color.setHex(0x4a3728);
                     }
                     if (typeof Sound !== 'undefined') Sound.playCollect?.('chest');
@@ -4740,6 +5295,11 @@ class GameEngine {
         if (sh && this.renderer) sh.checked = !!this.renderer.shadowMap.enabled;
         const snd = document.getElementById('setting-sound');
         if (snd && typeof Sound !== 'undefined') snd.checked = !Sound.muted;
+        const mus = document.getElementById('setting-music');
+        // Checkbox reflete a preferência do usuário (_musicWanted), não o estado efetivo acoplado ao Som
+        if (mus && typeof Sound !== 'undefined') mus.checked = !!Sound._musicWanted;
+        const inv = document.getElementById('setting-invincible');
+        if (inv) inv.checked = !!(this.player && this.player.invincible);
         const ad = document.getElementById('setting-always-day');
         if (ad) ad.checked = !!this.alwaysDay;
         modal.classList.remove('hidden');
@@ -4758,6 +5318,8 @@ class GameEngine {
         const shadows = document.getElementById('setting-shadows')?.checked;
         const res = +(document.getElementById('setting-resolution')?.value || 1);
         const soundOn = document.getElementById('setting-sound')?.checked;
+        const musicOn = document.getElementById('setting-music')?.checked;
+        const invincibleOn = !!document.getElementById('setting-invincible')?.checked;
         const alwaysDay = !!document.getElementById('setting-always-day')?.checked;
 
         // Fecha só o modal de desempenho (não o de pausa)
@@ -4768,12 +5330,25 @@ class GameEngine {
             this.applyQualityPreset(preset);
             if (typeof shadows === 'boolean') this.toggleShadows(shadows);
             this.setResolutionScale(res);
-            if (typeof Sound !== 'undefined') Sound.muted = !soundOn;
+            if (typeof Sound !== 'undefined') {
+                // Som = apenas efeitos; Música é independente
+                Sound.muted = !soundOn;
+                if (typeof musicOn === 'boolean') {
+                    Sound.setMusicEnabled(!!musicOn);
+                } else if (Sound._musicWanted) {
+                    Sound.setMusicEnabled(!!Sound._musicWanted);
+                }
+            }
+            if (this.player && typeof this.player.setInvincible === 'function') {
+                this.player.setInvincible(invincibleOn);
+            }
             this.setAlwaysDay(alwaysDay);
             this.showToast(
-                alwaysDay
-                    ? `Sempre dia ON · ${preset.toUpperCase()}`
-                    : `Desempenho: ${preset.toUpperCase()} · Res ${res}x`,
+                invincibleOn
+                    ? `Invencível ON · ${preset.toUpperCase()}`
+                    : (alwaysDay
+                        ? `Sempre dia ON · ${preset.toUpperCase()}`
+                        : `Desempenho: ${preset.toUpperCase()} · Res ${res}x`),
                 'amber'
             );
         });

@@ -115,7 +115,7 @@
                 const s = 0.7 + Math.random() * 0.65;
                 const rot = Math.random() * Math.PI * 2;
 
-                _dummy.position.set(rx, ry + 1.55 * s, rz);
+                _dummy.position.set(rx, ry + 1.48 * s, rz); // base no chão
                 _dummy.scale.set(s, s, s);
                 _dummy.rotation.set(0, rot, 0);
                 _dummy.updateMatrix();
