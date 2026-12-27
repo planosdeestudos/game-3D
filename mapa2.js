@@ -178,6 +178,20 @@
         // ALTURA DO TERRENO — melhorada com Perlin Noise
         // =====================================================================
         getTerrainHeight(x, z) {
+            // Piso do covil: dentro da construção a altura é a do piso; ao redor, transição suave
+            const hf = this._hideoutFloor;
+            if (hf) {
+                const d = Math.max(Math.abs(x - hf.x) - hf.hw, Math.abs(z - hf.z) - hf.hd);
+                if (d <= 0) return hf.y;
+                if (d < hf.ring) {
+                    const t = d / hf.ring;
+                    return hf.y * (1 - t) + this._baseTerrainHeight(x, z) * t;
+                }
+            }
+            return this._baseTerrainHeight(x, z);
+        }
+
+        _baseTerrainHeight(x, z) {
             const dist = Math.hypot(x, z);
 
             // Clareira central plana
@@ -993,6 +1007,9 @@
             }
             const floorY = maxH + 0.05;
             const baseY = minH - 0.8;
+            // O jogador anda sobre a laje do piso (topo a +0.12) e o terreno ao redor é nivelado
+            const hHW = W / 2 + 0.3, hHD = D / 2 + 0.3, hRing = 4;
+            this._hideoutFloor = { x: cx, z: cz, hw: hHW, hd: hHD, ring: hRing, y: floorY + 0.12 };
 
             const group = new THREE.Group();
             group.name = 'bandit_hideout';
@@ -1009,29 +1026,43 @@
                 t.anisotropy = 4;
                 return t;
             };
+            // Alvenaria irregular de pedra escura: pedras de tamanhos variados, juntas largas,
+            // líquen pálido e escorrimento de umidade
             const stoneTex = makeTex(256, 1.5, 1, (g, S, r) => {
-                g.fillStyle = '#3a3531'; g.fillRect(0, 0, S, S);
-                const rows = 8, bh = S / rows, bw = S / 4;
-                for (let row = 0; row < rows; row++) {
-                    const off = (row % 2) * bw / 2;
-                    for (let x = -bw; x < S + bw; x += bw) {
-                        const v = Math.floor(r() * 26) - 13;
-                        const cl = 84 + v;
-                        g.fillStyle = `rgb(${cl},${cl - 4},${cl - 9})`;
-                        g.fillRect(x + off + 2, row * bh + 2, bw - 4, bh - 4);
+                g.fillStyle = '#16171b'; g.fillRect(0, 0, S, S);
+                let y = 0;
+                while (y < S) {
+                    const h = 26 + r() * 20;
+                    let x = -r() * 50;
+                    while (x < S) {
+                        const w = 34 + r() * 56;
+                        const v = Math.floor(r() * 22) - 11;
+                        g.fillStyle = `rgb(${62 + v},${64 + v},${70 + v})`;
+                        g.fillRect(x + 3, y + 3, w - 6, h - 6);
+                        // face da pedra com sombra leve embaixo
+                        g.fillStyle = 'rgba(0,0,0,0.25)';
+                        g.fillRect(x + 3, y + h - 9, w - 6, 6);
+                        x += w;
                     }
+                    y += h;
                 }
-                for (let i = 0; i < 900; i++) {
-                    const a = r() * 0.12;
-                    g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.5})`;
-                    g.fillRect(r() * S, r() * S, 1 + r() * 3, 1 + r() * 2);
+                for (let i = 0; i < 700; i++) {
+                    const a = r() * 0.1;
+                    g.fillStyle = r() < 0.6 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.4})`;
+                    g.fillRect(r() * S, r() * S, 1 + r() * 2, 1 + r() * 2);
                 }
-                for (let i = 0; i < 40; i++) {
-                    g.fillStyle = `rgba(52,70,40,${0.2 + r() * 0.2})`;
-                    g.beginPath(); g.arc(r() * S, r() * S * 0.45, 4 + r() * 10, 0, Math.PI * 2); g.fill();
+                for (let i = 0; i < 46; i++) {
+                    g.fillStyle = r() < 0.7 ? `rgba(120,132,104,${0.15 + r() * 0.2})` : `rgba(60,80,50,${0.2 + r() * 0.2})`;
+                    g.beginPath(); g.arc(r() * S, r() * S, 2 + r() * 7, 0, Math.PI * 2); g.fill();
                 }
-                const grd = g.createLinearGradient(0, S * 0.55, 0, S);
-                grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.55)');
+                for (let i = 0; i < 9; i++) {
+                    const sx = r() * S;
+                    const sg = g.createLinearGradient(0, 0, 0, S * (0.4 + r() * 0.5));
+                    sg.addColorStop(0, 'rgba(0,0,0,0.35)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+                    g.fillStyle = sg; g.fillRect(sx, 0, 6 + r() * 10, S);
+                }
+                const grd = g.createLinearGradient(0, S * 0.6, 0, S);
+                grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.5)');
                 g.fillStyle = grd; g.fillRect(0, 0, S, S);
             });
             const woodTex = makeTex(256, 1, 1, (g, S, r) => {
@@ -1091,9 +1122,9 @@
             const mat = (color, rough, extra) => new THREE.MeshStandardMaterial(
                 Object.assign({ color, roughness: rough, metalness: 0 }, extra || {})
             );
-            const stone = mat(0xc8c2b8, 0.95, { map: stoneTex });
-            const stoneDark = mat(0x9e9890, 0.97, { map: stoneTex });
-            const stoneMoss = mat(0x7a8a68, 0.98, { map: stoneTex });
+            const stone = mat(0xe2e6ec, 0.95, { map: stoneTex });
+            const stoneDark = mat(0xb8bcc4, 0.97, { map: stoneTex });
+            const stoneMoss = mat(0x9fb08a, 0.98, { map: stoneTex });
             const timber = mat(0xd0bca8, 0.92, { map: woodTex });
             const timberDark = mat(0x8c7a6c, 0.95, { map: woodTex });
             const roofMat = mat(0xc0c0c8, 0.9, { map: roofTex });
@@ -1135,27 +1166,14 @@
             const xLeft = -W / 2 + T / 2, xRight = W / 2 - T / 2;
             const zFront = D / 2 - T / 2, zBack = -D / 2 + T / 2;
             const segW = (W - DOOR_W) / 2, segX = DOOR_W / 2 + segW / 2;
-            // Fundos: brecha central (a parede desabou)
-            const backHalf = W / 2 - 1.0;
-            const backC = W / 2 - backHalf / 2;
-            put(new THREE.BoxGeometry(backHalf, H + 0.5, T), stone, -backC, floorY + (H + 0.5) / 2, zBack);
-            put(new THREE.BoxGeometry(backHalf, H * 0.82, T), stoneDark, backC, floorY + (H * 0.82) / 2, zBack);
-            // Esquerda: parede de pé, com uma seção mais baixa e uma seção de pé no fundo
-            put(new THREE.BoxGeometry(T, H, 4), stone, xLeft, floorY + H / 2, -4);
-            put(new THREE.BoxGeometry(T, H * 0.7, 3), stoneDark, xLeft, floorY + (H * 0.7) / 2, 1.5);
-            put(new THREE.BoxGeometry(T, H, 3), stone, xLeft, floorY + H / 2, 4.5);
-            // Direita: trechos de alturas diferentes, com um buraco no meio
-            put(new THREE.BoxGeometry(T, H, 4), stone, xRight, floorY + H / 2, -4);
-            put(new THREE.BoxGeometry(T, H * 0.8, 5), stoneDark, xRight, floorY + (H * 0.8) / 2, 0.5);
-            put(new THREE.BoxGeometry(T, H, 3), stone, xRight, floorY + H / 2, 4.5);
-            // Musgo nos topos da seção mais baixa
-            put(new THREE.BoxGeometry(T + 0.1, 0.18, 2.4), stoneMoss, xRight, floorY + H * 0.8 + 0.09, 0.5);
-            // Frente: porta no centro, ombro direito levemente baixo
-            put(new THREE.BoxGeometry(segW, H + 0.5, T), stone, -segX, floorY + (H + 0.5) / 2, zFront);
-            put(new THREE.BoxGeometry(segW, H * 0.8, T), stoneDark, segX, floorY + (H * 0.8) / 2, zFront);
+            // Paredes inteiras de pedra; o desgaste fica na textura
+            put(new THREE.BoxGeometry(W, H + 0.5, T), stone, 0, floorY + (H + 0.5) / 2, zBack);
+            put(new THREE.BoxGeometry(T, H, D), stone, xLeft, floorY + H / 2, 0);
+            put(new THREE.BoxGeometry(T, H, D), stone, xRight, floorY + H / 2, 0);
+            // Frente: porta de madeira no centro, paredes laterais inteiras
+            put(new THREE.BoxGeometry(segW, H, T), stone, -segX, floorY + H / 2, zFront);
+            put(new THREE.BoxGeometry(segW, H, T), stone, segX, floorY + H / 2, zFront);
             put(new THREE.BoxGeometry(DOOR_W, H - DOOR_H, T), stone, 0, floorY + DOOR_H + (H - DOOR_H) / 2, zFront);
-            // Viga queimada restante na fachada
-            put(new THREE.BoxGeometry(W * 0.45, 0.25, 0.2), timberDark, -W * 0.25, floorY + H * 0.6, zFront + T / 2 + 0.05, { z: -0.04 });
 
             // Janelas: algumas apagadas, outras com brilho avermelhado
             const windowAt = (x, z, ry, lit) => {
@@ -1308,11 +1326,8 @@
             // ── Colisores (mesma convenção do resto do mapa) ──
             const boxC = (x, z, hw, hd) => this.colliders.push({ x: cx + x, z: cz + z, halfW: hw, halfD: hd, type: 'hideout' });
             const circC = (x, z, r) => this.colliders.push({ x: cx + x, z: cz + z, radius: r, type: 'hideout' });
-            boxC(-backC, zBack, backHalf / 2, T / 2);
-            boxC(backC, zBack, backHalf / 2, T / 2);
-            boxC(xLeft, -4, T / 2, 2);
-            boxC(xLeft, 1.5, T / 2, 1.5);
-            boxC(xLeft, 4.5, T / 2, 1.5);
+            boxC(0, zBack, W / 2, T / 2);
+            boxC(xLeft, 0, T / 2, D / 2);
             boxC(xRight, 0, T / 2, D / 2);
             boxC(-segX, zFront, segW / 2, T / 2);
             boxC(segX, zFront, segW / 2, T / 2);
@@ -1333,6 +1348,23 @@
 
             this.scene.add(group);
             this._groups.push(group);
+
+            // Nivela o terreno já gerado sob o covil, para o piso e o chão de fora baterem
+            const tGeo = this.terrainMesh && this.terrainMesh.geometry;
+            if (tGeo) {
+                const p = tGeo.attributes.position;
+                const lim = Math.max(hHW, hHD) + hRing;
+                for (let i = 0; i < p.count; i++) {
+                    const px = p.getX(i), pz = p.getZ(i);
+                    if (Math.abs(px - cx) < lim && Math.abs(pz - cz) < lim) {
+                        // Dentro da construção o terreno fica abaixo da laje (evita z-fighting)
+                        const inside = Math.abs(px - cx) <= hHW && Math.abs(pz - cz) <= hHD;
+                        p.setY(i, this.getTerrainHeight(px, pz) - (inside ? 0.14 : 0));
+                    }
+                }
+                p.needsUpdate = true;
+                tGeo.computeVertexNormals();
+            }
 
             // Bandidos de guarda no pátio (somados aos do vale em index.html)
             this.hideoutSpawns = [
