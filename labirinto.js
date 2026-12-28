@@ -355,8 +355,8 @@
                     await game.enemyManager.spawn(() => {});
                 }
 
-                game.scene.fog = new THREE.FogExp2(0x0a120e, 0.05);
-                game.scene.background = new THREE.Color(0x070b09);
+                game.scene.fog = new THREE.FogExp2(0x1c2a22, 0.02);
+                game.scene.background = new THREE.Color(0x1c2a22);
 
                 game.showToast(`Labirinto dos Monstros — ${world.monsterSpawns.length} monstros e ${world.chests.length} baús. Ache a saída no início!`, 'red');
             } catch (err) {
@@ -370,11 +370,12 @@
         /** Escuridão úmida dentro do labirinto; devolve false fora dele (ciclo normal). */
         atmosphere(game) {
             if (game.mapId !== 6) return false;
-            game.sunLight.intensity = 0.05;
-            game.ambientLight.intensity = 0.22;
-            game.moonLight.intensity = 0.12;
-            game.sunLight.color.setHex(0xa8c8b0);
-            game.ambientLight.color.setHex(0x9fb8a6);
+            // Penumbra, mas com visão: luz ambiente e uma luz fraca de "lua" para ver as paredes
+            game.sunLight.intensity = 0.35;
+            game.ambientLight.intensity = 0.9;
+            game.moonLight.intensity = 0.4;
+            game.sunLight.color.setHex(0xc8dcc8);
+            game.ambientLight.color.setHex(0xb8d0bc);
             if (game.sunMesh) game.sunMesh.visible = false;
             if (game.cloudGroup) game.cloudGroup.visible = false;
             return true;
