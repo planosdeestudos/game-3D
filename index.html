@@ -1406,6 +1406,18 @@ class OrbitCamera {
             if (!c) continue;
             // Ignora portais de teleporte (não devem empurrar a câmera)
             if (c.type === 'teleport') continue;
+            // Colisor restrito a uma faixa de altura (calabouço): só vale se o alvo estiver nela
+            if (c.yMax != null && this.target.position.y > c.yMax) continue;
+            // Teto: a câmera não pode subir acima dele
+            if (c.ceilY != null) {
+                if (y > c.ceilY) {
+                    const nx = Math.max(c.x - c.ceilHW, Math.min(x, c.x + c.ceilHW));
+                    const nz = Math.max(c.z - c.ceilHD, Math.min(z, c.z + c.ceilHD));
+                    const ddx = x - nx, ddz = z - nz;
+                    if (ddx * ddx + ddz * ddz < r * r) return true;
+                }
+                continue;
+            }
 
             // AABB (paredes, dais, etc.)
             if (c.halfW != null && c.halfD != null) {
@@ -1538,7 +1550,7 @@ class OrbitCamera {
         // Não enterra a câmera no chão
         const world = (typeof Game !== 'undefined') ? Game.world : null;
         if (world && typeof world.getTerrainHeight === 'function') {
-            const groundY = world.getTerrainHeight(cx, cz) + 1.15;
+            const groundY = world.getTerrainHeight(cx, cz, tp.y) + 1.15;
             if (cy < groundY) cy = groundY;
         }
 
@@ -1551,7 +1563,7 @@ class OrbitCamera {
                 cy = oy + dist * sinP;
                 cz = oz + dist * cosY * cosP;
                 if (world && typeof world.getTerrainHeight === 'function') {
-                    const groundY = world.getTerrainHeight(cx, cz) + 1.15;
+                    const groundY = world.getTerrainHeight(cx, cz, tp.y) + 1.15;
                     if (cy < groundY) cy = groundY;
                 }
                 if (!this._pointBlocked(cx, cy, cz)) break;

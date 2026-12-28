@@ -612,7 +612,7 @@ class Player {
         this.position.z += this.velocity.z * dt;
         this.position.y += this.velocity.y * dt;
 
-        const terrainY = this.world.getTerrainHeight(this.position.x, this.position.z);
+        const terrainY = this.world.getTerrainHeight(this.position.x, this.position.z, this.position.y);
         if (this.position.y <= terrainY) {
             this.position.y = terrainY;
             this.velocity.y = 0;
@@ -643,6 +643,10 @@ class Player {
         if (colliders) {
             for (let i = 0, len = colliders.length; i < len; i++) {
                 const c = colliders[i];
+                // Colisor restrito a uma faixa de altura (ex.: calabouço): ignora quem está acima
+                if (c.yMax != null && this.position.y > c.yMax) continue;
+                // Teto só limita a câmera, não o corpo do jogador
+                if (c.ceilY != null) continue;
 
                 // A cerca é um obstáculo físico no chão, mas NÃO deve bloquear
                 // o jogador quando ele estiver pulando por cima dela.

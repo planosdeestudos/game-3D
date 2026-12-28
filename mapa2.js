@@ -177,12 +177,14 @@
         // =====================================================================
         // ALTURA DO TERRENO — melhorada com Perlin Noise
         // =====================================================================
-        getTerrainHeight(x, z) {
+        getTerrainHeight(x, z, y) {
             // Piso do covil: dentro da construção a altura é a do piso; ao redor, transição suave
             // Zonas planas (covil e calabouço): altura fixa dentro, transição suave ao redor (se ring > 0)
             const zones = this._flatZones;
             if (zones) {
                 for (const hf of zones) {
+                    // Zona restrita a uma faixa de altura (calabouço): só vale para quem está nela
+                    if (hf.yMin != null && (y == null || y < hf.yMin || y > hf.yMax)) continue;
                     const d = Math.max(Math.abs(x - hf.x) - hf.hw, Math.abs(z - hf.z) - hf.hd);
                     if (d <= 0) return hf.y;
                     if (hf.ring > 0 && d < hf.ring) {
@@ -1402,7 +1404,7 @@
             const hw = RW / 2, hd = RD / 2;
             this._dungeonZone = { x: DX, z: DZ, r: 17 };
             if (!this._flatZones) this._flatZones = [];
-            this._flatZones.push({ x: DX, z: DZ, hw: hw + 0.3, hd: hd + 0.3, ring: 0, y: DY + 0.12 });
+            this._flatZones.push({ x: DX, z: DZ, hw: hw + 0.3, hd: hd + 0.3, ring: 0, y: DY + 0.12, yMin: DY - 6, yMax: DY + RH + 2 });
 
             const dg = new THREE.Group();
             dg.name = 'dungeon_covil';
@@ -1416,8 +1418,12 @@
                 dg.add(mesh);
                 return mesh;
             };
-            const boxC = (x, z, hx, hz) => this.colliders.push({ x: DX + x, z: DZ + z, halfW: hx, halfD: hz, type: 'dungeon' });
-            const circC = (x, z, r) => this.colliders.push({ x: DX + x, z: DZ + z, radius: r, type: 'dungeon' });
+            // Só valem enquanto o jogador estiver no nível do calabouço (não na superfície acima)
+            const yMax = DY + RH + 2;
+            const boxC = (x, z, hx, hz) => this.colliders.push({ x: DX + x, z: DZ + z, halfW: hx, halfD: hz, type: 'dungeon', yMax });
+            const circC = (x, z, r) => this.colliders.push({ x: DX + x, z: DZ + z, radius: r, type: 'dungeon', yMax });
+            // Teto: impede a câmera de subir para fora do calabouço
+            this.colliders.push({ x: DX, z: DZ, ceilHW: hw + T, ceilHD: hd + T, ceilY: DY + RH, yMax, type: 'dungeon_ceiling' });
             const mk = (c, r) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: 0 });
             const hairMat = mk(0x2a1a10, 0.9);
             const skinMat = mk(0xc49476, 0.85);
