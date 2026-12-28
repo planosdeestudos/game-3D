@@ -19,6 +19,7 @@
     <script src="castelo.js"></script>
     <script src="mapa4.js"></script>
     <script src="labirinto.js"></script>
+    <script src="rei_demonio.js"></script>
     <script src="dragao.js"></script>
     <script src="arvores.js"></script>
     <script src="casas.js"></script>
@@ -2472,6 +2473,12 @@ class GameEngine {
             );
             if (res && res.hit) hit = true;
         }
+        if (this.reiDemonio && this.mapId === 6) {
+            const res = this.reiDemonio.checkPlayerAttack(
+                this.player.position, this.player.rotationY, this.player.attackRange
+            );
+            if (res && res.hit) hit = true;
+        }
         if (this.golemManager && typeof this.golemManager.checkPlayerAttack === 'function') {
             const res = this.golemManager.checkPlayerAttack(
                 this.player.position, this.player.rotationY, this.player.attackRange
@@ -2839,6 +2846,7 @@ class GameEngine {
             this.checkMapTransition();
             this.orbitCam.update(this.player.isSprinting);
             if (this.enemyManager) this.enemyManager.update(dt);
+            if (this.reiDemonio && this.mapId === 6) this.reiDemonio.update(dt);
             if (this.golemManager) this.golemManager.update(dt, this);
             if (this.banditManager) this.banditManager.update(dt);
             if (this.npcManager) {

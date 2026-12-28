@@ -1,0 +1,621 @@
+/**
+ * rei_demonio.js — Chefe "Rei Demônio" (boss do Labirinto dos Monstros, mapId 6)
+ *
+ * Modelo procedural (armadura vermelha e preta, chifres, espada em chamas, capa).
+ * Três fases por vida:
+ *   Fase 1 (100–67%): golpe corpo a corpo com aviso (windup).
+ *   Fase 2 (66–34%):  + onda de choque em volta (anel de dano).
+ *   Fase 3 (33–0%):   + investida (dash) em direção ao jogador, mais rápido e mais agressivo.
+ *
+ * Depende de: THREE (global). Usado por labirinto.js.
+ * API:
+ *   const boss = new ReiDemonioManager(scene, world, player, { onPlayerHit, onDeath });
+ *   await boss.spawn(x, z);
+ *   boss.update(dt);
+ *   boss.checkPlayerAttack(playerPos, playerRot, range) → { hit, kills }
+ *   boss.dispose();
+ */
+(function (global) {
+    'use strict';
+
+    const DEF = {
+        label: 'Rei Demônio',
+        hp: 900,
+        aggroRange: 22,        // distância para acordar
+        leash: 14,             // não sai muito da sala
+        attackRange: 4.6,      // alcance para iniciar o golpe
+        hitReach: 5.6,         // alcance efetivo do golpe (com o corpo)
+        bodyRadius: 1.8,
+        damage: 45,            // golpe corpo a corpo
+        shockDamage: 30,       // onda de choque (fase 2)
+        shockRadius: 7.5,
+        dashDamage: 40,        // investida (fase 3)
+        xp: 600,
+        goldMin: 300,
+        goldMax: 450
+    };
+
+    // Velocidade e cadência por fase (índice = fase - 1)
+    const PHASES = [
+        { speed: 2.6, atkCd: 1.7 },
+        { speed: 3.2, atkCd: 1.3 },
+        { speed: 3.9, atkCd: 1.0 }
+    ];
+
+    const _v = { x: 0, z: 0 };
+
+    // ---------------------------------------------------------------------
+    // MODELO
+    // ---------------------------------------------------------------------
+    function buildMesh() {
+        const root = new THREE.Group();
+        const mat = {
+            armor: new THREE.MeshStandardMaterial({ color: 0x2b0b0e, roughness: 0.45, metalness: 0.7 }),
+            trim: new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.4, metalness: 0.6, emissive: 0x2a0000, emissiveIntensity: 0.6 }),
+            dark: new THREE.MeshStandardMaterial({ color: 0x140708, roughness: 0.9, metalness: 0.1 }),
+            horn: new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.6, metalness: 0.2 }),
+            eye: new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff2200, emissiveIntensity: 1.6 }),
+            blade: new THREE.MeshStandardMaterial({ color: 0x6b6f7a, roughness: 0.3, metalness: 0.9 }),
+            edge: new THREE.MeshStandardMaterial({ color: 0xff4d1a, emissive: 0xff3300, emissiveIntensity: 1.2 }),
+            cape: new THREE.MeshStandardMaterial({ color: 0x12040a, roughness: 0.95, side: THREE.DoubleSide }),
+            ring: new THREE.MeshStandardMaterial({ color: 0xff2a00, emissive: 0xff2200, emissiveIntensity: 1.1, transparent: true, opacity: 0.7 })
+        };
+        const add = (geo, m, x, y, z, parent) => {
+            const o = new THREE.Mesh(geo, m);
+            o.position.set(x, y, z);
+            o.castShadow = true;
+            (parent || root).add(o);
+            return o;
+        };
+
+        // Pernas (pivô no quadril)
+        const makeLeg = (x) => {
+            const hip = new THREE.Group();
+            hip.position.set(x, 2.1, 0);
+            root.add(hip);
+            add(new THREE.CylinderGeometry(0.34, 0.3, 1.0, 10), mat.armor, 0, -0.5, 0, hip);
+            add(new THREE.CylinderGeometry(0.28, 0.24, 1.0, 10), mat.dark, 0, -1.5, 0, hip);
+            add(new THREE.BoxGeometry(0.8, 0.4, 1.2), mat.trim, 0, -2.0, 0.18, hip);
+            return hip;
+        };
+        const legL = makeLeg(-0.5);
+        const legR = makeLeg(0.5);
+
+        // Quadril
+        add(new THREE.BoxGeometry(1.5, 0.6, 1.0), mat.dark, 0, 2.2, 0);
+
+        // Torso (pivô na cintura)
+        const torso = new THREE.Group();
+        torso.position.set(0, 2.3, 0);
+        root.add(torso);
+        add(new THREE.BoxGeometry(2.1, 1.9, 1.3), mat.armor, 0, 1.0, 0, torso);
+        add(new THREE.BoxGeometry(1.5, 1.4, 0.16), mat.trim, 0, 1.05, 0.72, torso);     // peitoral vermelho
+        add(new THREE.BoxGeometry(1.7, 0.3, 1.1), mat.dark, 0, 0.1, 0, torso);          // cinto
+        add(new THREE.SphereGeometry(0.16, 10, 8), mat.edge, 0, 1.05, 0.8, torso);      // gema no peito
+
+        // Ombreiras com espinhos
+        for (const sx of [-1, 1]) {
+            add(new THREE.SphereGeometry(0.72, 12, 10), mat.armor, sx * 1.3, 1.85, 0, torso);
+            for (let i = 0; i < 2; i++) {
+                const sp = add(new THREE.ConeGeometry(0.16, 0.9, 6), mat.horn, sx * (1.3 + i * 0.25), 2.5 + i * 0.1, 0, torso);
+                sp.rotation.z = -sx * (0.35 + i * 0.25);
+            }
+        }
+
+        // Braços (pivôs nos ombros)
+        const makeArm = (sx) => {
+            const arm = new THREE.Group();
+            arm.position.set(sx * 1.4, 1.7, 0);
+            torso.add(arm);
+            add(new THREE.CylinderGeometry(0.28, 0.24, 1.9, 10), mat.armor, 0, -0.95, 0, arm);
+            add(new THREE.SphereGeometry(0.3, 10, 8), mat.dark, 0, -1.9, 0.05, arm);       // mão
+            return arm;
+        };
+        const armL = makeArm(-1);
+        const armR = makeArm(1);
+
+        // Espada grande na mão direita
+        const sword = new THREE.Group();
+        sword.position.set(0, -1.9, 0.25);
+        armR.add(sword);
+        add(new THREE.BoxGeometry(0.14, 0.45, 0.14), mat.dark, 0, -0.1, 0, sword);       // punho
+        add(new THREE.BoxGeometry(1.0, 0.16, 0.16), mat.trim, 0, 0.2, 0, sword);         // guarda
+        add(new THREE.BoxGeometry(0.22, 3.4, 0.06), mat.blade, 0, 1.95, 0, sword);       // lâmina
+        add(new THREE.BoxGeometry(0.03, 3.4, 0.08), mat.edge, 0.11, 1.95, 0, sword);     // fio de fogo
+
+        // Cabeça (pivô no pescoço)
+        const head = new THREE.Group();
+        head.position.set(0, 2.05, 0);
+        torso.add(head);
+        add(new THREE.SphereGeometry(0.62, 14, 12), mat.dark, 0, 0.45, 0, head);
+        add(new THREE.BoxGeometry(0.9, 0.35, 0.8), mat.armor, 0, 0.0, 0.15, head);        // mandíbula
+        for (const sx of [-1, 1]) {
+            const e = add(new THREE.SphereGeometry(0.12, 8, 6), mat.eye, sx * 0.24, 0.5, 0.56, head);
+            e.name = 'eye';
+            const h = add(new THREE.ConeGeometry(0.16, 1.6, 8), mat.horn, sx * 0.46, 1.05, -0.05, head);
+            h.rotation.z = -sx * 0.5;
+            h.rotation.x = -0.3;
+        }
+
+        // Capa
+        const cape = new THREE.Group();
+        cape.position.set(0, 1.9, -0.7);
+        torso.add(cape);
+        const capeMesh = add(new THREE.PlaneGeometry(2.4, 3.6), mat.cape, 0, -1.2, -0.05, cape);
+        capeMesh.rotation.x = 0.08;
+
+        // Anel vermelho no chão (marca o território)
+        const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 2.8, 48), mat.ring);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.05;
+        root.add(ring);
+
+        // Barra de vida e nome (olham para a câmera)
+        const hud = new THREE.Group();
+        hud.position.set(0, 5.4, 0);
+        root.add(hud);
+        const barBg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.24), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.8, depthWrite: false }));
+        const barFg = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.16), new THREE.MeshBasicMaterial({ color: 0xdc2626, depthWrite: false }));
+        barFg.position.z = 0.01;
+        hud.add(barBg, barFg);
+        const nameSprite = makeNameSprite(DEF.label);
+        nameSprite.position.set(0, 0.5, 0);
+        hud.add(nameSprite);
+
+        return {
+            root, legL, legR, torso, head, armL, armR, sword, cape, ring, hud, barBg, barFg,
+            eyeMat: mat.eye, edgeMat: mat.edge, trimMat: mat.trim, mats: mat
+        };
+    }
+
+    function makeNameSprite(text) {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 96;
+        const g = c.getContext('2d');
+        g.font = 'bold 52px serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(0,0,0,0.6)';
+        g.fillRect(0, 0, 512, 96);
+        g.fillStyle = '#fca5a5';
+        g.fillText(text, 256, 50);
+        const tex = new THREE.CanvasTexture(c);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+        sprite.scale.set(3.2, 0.6, 1);
+        return sprite;
+    }
+
+    // ---------------------------------------------------------------------
+    // GERENCIADOR
+    // ---------------------------------------------------------------------
+    class ReiDemonioManager {
+        constructor(scene, world, player, options = {}) {
+            this.scene = scene;
+            this.world = world;
+            this.player = player;
+            this.onPlayerHit = options.onPlayerHit || null;
+            this.onDeath = options.onDeath || null;
+            this.boss = null;
+            this._fx = [];
+        }
+
+        async spawn(x, z) {
+            const parts = buildMesh();
+            const y = this.world.getTerrainHeight(x, z);
+            const pos = new THREE.Vector3(x, y, z);
+            const home = pos.clone();
+            parts.root.position.copy(pos);
+            parts.root.rotation.y = Math.PI; // começa de frente para o corredor de entrada
+            this.scene.add(parts.root);
+
+            this.boss = {
+                parts,
+                pos,
+                home,
+                hp: DEF.hp,
+                maxHp: DEF.hp,
+                phase: 1,
+                state: 'DORMANT',   // DORMANT | CHASE | DEAD
+                atkCd: 0,
+                specialCd: 4,
+                act: null,          // ação em andamento: melee | shock | dash
+                animTime: 0,
+                moving: false,
+                hitFlash: 0,
+                alive: true,
+                deathT: 0,
+                rotY: parts.root.rotation.y
+            };
+            this._updateHud();
+            return this.boss;
+        }
+
+        get alive() {
+            return !!(this.boss && this.boss.alive);
+        }
+
+        update(dt) {
+            const b = this.boss;
+            if (!b) return;
+            this._updateFx(dt);
+            if (!b.alive) {
+                this._animateDeath(dt);
+                return;
+            }
+
+            b.animTime += dt;
+            if (b.hitFlash > 0) b.hitFlash -= dt;
+            if (b.atkCd > 0) b.atkCd -= dt;
+            if (b.specialCd > 0) b.specialCd -= dt;
+
+            const pp = this.player.position;
+            const dx = pp.x - b.pos.x, dz = pp.z - b.pos.z;
+            const dist = Math.hypot(dx, dz);
+
+            // Fase conforme a vida restante
+            const r = b.hp / b.maxHp;
+            const ph = r <= 0.33 ? 3 : (r <= 0.66 ? 2 : 1);
+            if (ph !== b.phase) this._setPhase(ph);
+
+            if (b.state === 'DORMANT') {
+                b.moving = false;
+                if (dist < DEF.aggroRange) {
+                    b.state = 'CHASE';
+                    this._toast('O Rei Demônio acordou!', 'red');
+                }
+            } else if (b.act) {
+                this._runAct(dt, dx, dz, dist);
+            } else {
+                // Jogador fugiu da sala: o rei volta a dormir
+                if (dist > 30) {
+                    b.state = 'DORMANT';
+                    b.moving = false;
+                    this._moveToward(b.home.x, b.home.z, 3, dt);
+                } else {
+                    this._chooseAction(dt, dx, dz, dist);
+                }
+            }
+
+            this._face(dx, dz);
+            this._animate(dt);
+            this._updateHud();
+        }
+
+        // ------------------------------------------------------------------
+        // Decisão e ações
+        // ------------------------------------------------------------------
+        _chooseAction(dt, dx, dz, dist) {
+            const b = this.boss;
+            const P = PHASES[b.phase - 1];
+            if (b.phase >= 3 && b.specialCd <= 0 && dist > 5 && dist < 16) {
+                this._startAct('dash');
+            } else if (b.phase >= 2 && b.specialCd <= 0 && dist <= 9) {
+                this._startAct('shock');
+            } else if (dist <= DEF.attackRange && b.atkCd <= 0) {
+                this._startAct('melee');
+            } else if (dist > DEF.attackRange * 0.8) {
+                b.moving = true;
+                this._moveToward(this.player.position.x, this.player.position.z, P.speed, dt);
+            } else {
+                b.moving = false;
+            }
+        }
+
+        _startAct(type) {
+            const b = this.boss;
+            b.act = { type, t: 0, hit: false, stage: 'wind', runT: 0, dirX: 0, dirZ: 0 };
+            b.moving = false;
+            if (type === 'shock') b.specialCd = 7;
+            if (type === 'dash') b.specialCd = 5.5;
+        }
+
+        _runAct(dt, dx, dz, dist) {
+            const b = this.boss;
+            const a = b.act;
+            const P = PHASES[b.phase - 1];
+            a.t += dt;
+
+            if (a.type === 'melee') {
+                // Aviso de 0,45 s, depois o golpe
+                if (a.t >= 0.45 && !a.hit) {
+                    a.hit = true;
+                    if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage);
+                }
+                if (a.t >= 0.75) this._endAct(P.atkCd);
+            } else if (a.type === 'shock') {
+                // Braços erguidos, depois o anel de choque
+                if (a.t >= 0.8 && !a.hit) {
+                    a.hit = true;
+                    this._spawnRing(b.pos, DEF.shockRadius, 0.6);
+                    if (dist <= DEF.shockRadius) this._hitPlayer(DEF.shockDamage);
+                }
+                if (a.t >= 1.0) this._endAct(P.atkCd);
+            } else if (a.type === 'dash') {
+                if (a.stage === 'wind') {
+                    // Agacha e trava a direção do ataque
+                    if (a.t >= 0.9) {
+                        a.stage = 'run';
+                        const d = Math.hypot(dx, dz) || 1;
+                        a.dirX = dx / d;
+                        a.dirZ = dz / d;
+                    }
+                } else {
+                    a.runT += dt;
+                    const step = 14 * dt;
+                    this._moveBy(a.dirX * step, a.dirZ * step);
+                    const px = this.player.position.x - b.pos.x, pz = this.player.position.z - b.pos.z;
+                    if (!a.hit && Math.hypot(px, pz) < 2.4) {
+                        a.hit = true;
+                        this._hitPlayer(DEF.dashDamage);
+                    }
+                    if (a.runT >= 0.55) this._endAct(P.atkCd * 0.7);
+                }
+            }
+        }
+
+        _endAct(cd) {
+            const b = this.boss;
+            b.act = null;
+            b.atkCd = cd;
+        }
+
+        _hitPlayer(amount) {
+            const applied = this.player.takeDamage(amount, this.boss.pos);
+            if (applied && typeof this.onPlayerHit === 'function') this.onPlayerHit(amount);
+        }
+
+        // ------------------------------------------------------------------
+        // Movimento (fica na sala: não ultrapassa o limite da âncora)
+        // ------------------------------------------------------------------
+        _moveToward(tx, tz, speed, dt) {
+            const b = this.boss;
+            const dx = tx - b.pos.x, dz = tz - b.pos.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 0.05) return;
+            this._moveBy((dx / d) * speed * dt, (dz / d) * speed * dt);
+        }
+
+        _moveBy(mx, mz) {
+            const b = this.boss;
+            let nx = b.pos.x + mx, nz = b.pos.z + mz;
+            // Limite da sala
+            const hx = nx - b.home.x, hz = nz - b.home.z;
+            const hd = Math.hypot(hx, hz);
+            if (hd > DEF.leash) {
+                nx = b.home.x + (hx / hd) * DEF.leash;
+                nz = b.home.z + (hz / hd) * DEF.leash;
+            }
+            if (this.world && typeof this.world.resolveRadius === 'function') {
+                const r = this.world.resolveRadius(nx, nz, DEF.bodyRadius);
+                nx = r.x; nz = r.z;
+            }
+            b.pos.x = nx;
+            b.pos.z = nz;
+            b.pos.y = this.world.getTerrainHeight(nx, nz);
+            b.parts.root.position.copy(b.pos);
+        }
+
+        _face(dx, dz) {
+            const b = this.boss;
+            if (Math.hypot(dx, dz) < 0.01) return;
+            const target = Math.atan2(dx, dz);
+            let diff = target - b.rotY;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            b.rotY += diff * 0.15;
+            b.parts.root.rotation.y = b.rotY;
+        }
+
+        // ------------------------------------------------------------------
+        // Animação
+        // ------------------------------------------------------------------
+        _animate(dt) {
+            const b = this.boss;
+            const p = b.parts;
+            const t = b.animTime;
+            const a = b.act;
+            const ease = (x) => Math.max(0, Math.min(1, x));
+
+            // Respiração e capa
+            p.torso.position.y = 2.3 + Math.sin(t * 1.6) * 0.02;
+            p.cape.rotation.x = 0.15 + Math.sin(t * 2.2) * 0.06;
+            p.eyeMat.emissiveIntensity = (b.phase >= 3 ? 2.2 : 1.6) + Math.sin(t * 3) * 0.25;
+
+            // Pernas: andar ou parado
+            if (b.moving && !a) {
+                const s = Math.sin(t * 6);
+                p.legL.rotation.x = s * 0.45;
+                p.legR.rotation.x = -s * 0.45;
+                p.armL.rotation.x = -s * 0.3;
+                p.armR.rotation.x = s * 0.3;
+            } else if (!a) {
+                p.legL.rotation.x *= 0.8;
+                p.legR.rotation.x *= 0.8;
+                p.armL.rotation.x = -0.15 + Math.sin(t * 1.6) * 0.05;
+                p.armR.rotation.x = -0.25 + Math.sin(t * 1.6 + 1) * 0.05;
+            }
+            p.sword.rotation.x = 0;
+
+            if (a && a.type === 'melee') {
+                // Espada erguida (0–0,45 s) e golpe para baixo (0,45–0,75 s)
+                const k = a.t < 0.45 ? ease(a.t / 0.45) : ease((a.t - 0.45) / 0.3);
+                p.armR.rotation.x = a.t < 0.45 ? -2.7 * k : -2.7 + (2.7 + 1.1) * k;
+                p.armL.rotation.x = -0.6 + 0.3 * k;
+                p.torso.rotation.x = a.t < 0.45 ? -0.1 * k : -0.1 + 0.35 * k;
+            } else if (a && a.type === 'shock') {
+                const k = ease(a.t / 0.5);
+                const fall = a.t > 0.8 ? ease((a.t - 0.8) / 0.2) : 0;
+                p.armL.rotation.x = (-2.8 * k) * (1 - fall);
+                p.armR.rotation.x = (-2.8 * k) * (1 - fall);
+                p.torso.rotation.x = -0.15 * k;
+            } else if (a && a.type === 'dash') {
+                if (a.stage === 'wind') {
+                    const k = ease(a.t / 0.9);
+                    p.torso.rotation.x = 0.5 * k;
+                    p.armR.rotation.x = -1.2 * k;
+                    p.armL.rotation.x = -1.2 * k;
+                    p.legL.rotation.x = 0.4 * k;
+                    p.legR.rotation.x = -0.4 * k;
+                } else {
+                    p.torso.rotation.x = 0.5;
+                    p.armR.rotation.x = -1.2;
+                    p.armL.rotation.x = -1.2;
+                    const s = Math.sin(a.runT * 30);
+                    p.legL.rotation.x = s * 0.8;
+                    p.legR.rotation.x = -s * 0.8;
+                }
+            } else {
+                p.torso.rotation.x *= 0.85;
+            }
+
+            // Flash de dano
+            const flash = b.hitFlash > 0 ? 2.2 : 1;
+            p.trimMat.emissiveIntensity = 0.6 * flash;
+            p.edgeMat.emissiveIntensity = (b.phase >= 3 ? 1.8 : 1.2) * flash;
+        }
+
+        _animateDeath(dt) {
+            const b = this.boss;
+            b.deathT += dt;
+            const k = Math.min(1, b.deathT / 1.6);
+            b.parts.root.rotation.x = k * 1.35;     // tomba para a frente
+            b.parts.root.position.y = b.pos.y - k * 0.5;
+            if (b.deathT > 3.5) b.parts.root.visible = false;
+        }
+
+        // ------------------------------------------------------------------
+        // Combate contra o jogador
+        // ------------------------------------------------------------------
+        /** Mesmo contrato do EnemyManager: a arma do jogador acerta o rei se estiver à frente. */
+        checkPlayerAttack(playerPos, playerRot, range) {
+            const b = this.boss;
+            const kills = [];
+            if (!b || !b.alive) return { hit: false, kills };
+
+            const dx = b.pos.x - playerPos.x, dz = b.pos.z - playerPos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist >= range + DEF.bodyRadius) return { hit: false, kills };
+
+            const fx = Math.sin(playerRot), fz = Math.cos(playerRot);
+            const dot = (fx * dx + fz * dz) / (dist || 1);
+            if (dot < 0.0) return { hit: false, kills };
+
+            const dmg = typeof this.player.getAttackDamage === 'function' ? this.player.getAttackDamage() : 25;
+            b.hp -= dmg;
+            b.hitFlash = 0.12;
+            // Empurra um pouco para trás (peso do chefe é menor que o de um golpe)
+            this._moveBy(-(dx / (dist || 1)) * 0.25, -(dz / (dist || 1)) * 0.25);
+
+            if (typeof Game !== 'undefined') {
+                Game.showPopDamage?.(b.pos, dmg);
+                Game.spawnParticles?.(b.pos, 0xef4444, 8);
+            }
+            if (typeof Sound !== 'undefined') {
+                if (Sound.playEnemyHit) Sound.playEnemyHit('troll');
+                else Sound.playHit?.();
+            }
+
+            if (b.hp <= 0) {
+                b.hp = 0;
+                kills.push({ enemy: b, rewards: this._die() });
+            }
+            return { hit: true, kills };
+        }
+
+        _die() {
+            const b = this.boss;
+            b.alive = false;
+            b.state = 'DEAD';
+            b.act = null;
+            b.parts.hud.visible = false;
+            b.deathT = 0;
+
+            const xp = DEF.xp;
+            let gold = DEF.goldMin + ((Math.random() * (DEF.goldMax - DEF.goldMin + 1)) | 0);
+            if (this.player.goldBonusPct) gold = Math.round(gold * (1 + this.player.goldBonusPct));
+            if (typeof this.player.gainXP === 'function') this.player.gainXP(xp);
+            this.player.gold = (this.player.gold || 0) + gold;
+
+            this._toast(`O Rei Demônio caiu! +${xp} XP · +${gold} ouro`, 'amber');
+            if (typeof Game !== 'undefined') Game.spawnParticles?.(b.pos, 0xf59e0b, 30);
+            const rewards = { xp, gold, type: 'rei_demonio' };
+            if (typeof this.onDeath === 'function') this.onDeath(rewards);
+            return rewards;
+        }
+
+        // ------------------------------------------------------------------
+        // Efeitos e interface
+        // ------------------------------------------------------------------
+        _setPhase(ph) {
+            const b = this.boss;
+            b.phase = ph;
+            if (ph === 2) this._toast('O Rei Demônio invoca ondas de choque!', 'red');
+            if (ph === 3) this._toast('O Rei Demônio entra em fúria!', 'red');
+            if (ph === 3 && typeof Game !== 'undefined') Game.spawnParticles?.(b.pos, 0xff3300, 24);
+        }
+
+        _spawnRing(pos, maxR, dur) {
+            const m = new THREE.Mesh(
+                new THREE.RingGeometry(0.8, 1.0, 48),
+                new THREE.MeshBasicMaterial({ color: 0xff3300, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+            );
+            m.rotation.x = -Math.PI / 2;
+            m.position.set(pos.x, pos.y + 0.1, pos.z);
+            this.scene.add(m);
+            this._fx.push({ mesh: m, t: 0, dur, maxR });
+        }
+
+        _updateFx(dt) {
+            for (let i = this._fx.length - 1; i >= 0; i--) {
+                const f = this._fx[i];
+                f.t += dt;
+                const k = Math.min(1, f.t / f.dur);
+                f.mesh.scale.setScalar(1 + k * (f.maxR - 1));
+                f.mesh.material.opacity = 0.85 * (1 - k);
+                if (k >= 1) {
+                    this.scene.remove(f.mesh);
+                    f.mesh.geometry.dispose();
+                    f.mesh.material.dispose();
+                    this._fx.splice(i, 1);
+                }
+            }
+        }
+
+        _updateHud() {
+            const b = this.boss;
+            if (!b || !b.alive) return;
+            const k = Math.max(0.001, b.hp / b.maxHp);
+            b.parts.barFg.scale.x = k;
+            b.parts.barFg.position.x = -(1 - k) * 1.25;
+            if (typeof Game !== 'undefined' && Game.camera) b.parts.hud.lookAt(Game.camera.position);
+        }
+
+        _toast(msg, color) {
+            if (typeof Game !== 'undefined' && Game.showToast) Game.showToast(msg, color);
+        }
+
+        dispose() {
+            const b = this.boss;
+            if (b) {
+                this.scene.remove(b.parts.root);
+                b.parts.root.traverse(o => {
+                    if (o.geometry) o.geometry.dispose();
+                    if (o.material) {
+                        if (o.material.map) o.material.map.dispose();
+                        o.material.dispose();
+                    }
+                });
+            }
+            for (const f of this._fx) {
+                this.scene.remove(f.mesh);
+                f.mesh.geometry.dispose();
+                f.mesh.material.dispose();
+            }
+            this._fx = [];
+            this.boss = null;
+        }
+    }
+
+    global.ReiDemonioManager = ReiDemonioManager;
+    global.REI_DEMONIO_DEF = DEF;
+})(typeof window !== 'undefined' ? window : globalThis);

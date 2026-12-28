@@ -46,7 +46,16 @@
             grid[y + dy][x + dx] = false;
             stack.push([x + dx, y + dy]);
         }
+        // Sala do chefe: 5x5 aberta no canto do fundo (sem baús nem monstros comuns)
+        for (let gz = G - 6; gz <= G - 2; gz++) {
+            for (let gx = G - 6; gx <= G - 2; gx++) grid[gz][gx] = false;
+        }
         return grid;
+    }
+
+    /** Verdadeiro para células dentro da sala do chefe. */
+    function inBossRoom(gx, gz) {
+        return gx >= G - 6 && gz >= G - 6;
     }
 
     /** Número de passagens abertas ao redor de uma célula (só células ímpares). */
@@ -218,9 +227,10 @@
             const start = cells.find(c => c.gx === 1 && c.gz === 1);
             const spawn = toWorld(1, 1);
             this.spawnPoint = { x: spawn.x, z: spawn.z };
+            this.bossSpot = toWorld(G - 4, G - 4);
 
             // Baús: preferem becos sem saída, longe do início
-            const far = cells.filter(c => (c.gx - 1) + (c.gz - 1) >= 8);
+            const far = cells.filter(c => (c.gx - 1) + (c.gz - 1) >= 8 && !inBossRoom(c.gx, c.gz));
             const deadEnds = far.filter(c => c.dead);
             const pickChest = [];
             const shuffled = (arr) => arr.slice().sort(() => Math.random() - 0.5);
@@ -343,7 +353,7 @@
             game.isPaused = true;
             game.showToast('Entrando no Labirinto dos Monstros...', 'red');
             try {
-                for (const key of ['blacksmithShop', 'npcShopManager', 'npcManager', 'enemyManager', 'banditManager']) {
+                for (const key of ['blacksmithShop', 'npcShopManager', 'npcManager', 'enemyManager', 'banditManager', 'reiDemonio']) {
                     if (game[key] && typeof game[key].dispose === 'function') game[key].dispose();
                     game[key] = null;
                 }
@@ -380,6 +390,21 @@
                     await game.enemyManager.spawn(() => {});
                 }
 
+                // Chefe final: Rei Demônio na sala do fundo (rei_demonio.js)
+                if (typeof ReiDemonioManager !== 'undefined') {
+                    game.reiDemonio = new ReiDemonioManager(game.scene, world, game.player, {
+                        onPlayerHit: () => {
+                            const o = document.getElementById('damage-overlay');
+                            if (o) {
+                                o.style.opacity = '1';
+                                setTimeout(() => o.style.opacity = '0', 200);
+                            }
+                            if (game.player.hp <= 0) game.triggerPlayerDeath();
+                        }
+                    });
+                    await game.reiDemonio.spawn(world.bossSpot.x, world.bossSpot.z);
+                }
+
                 game.scene.fog = new THREE.FogExp2(0x1c2a22, 0.02);
                 game.scene.background = new THREE.Color(0x1c2a22);
 
@@ -408,6 +433,10 @@
 
         async leave(game) {
             if (game._mapTransitioning) return;
+            if (game.reiDemonio) {
+                game.reiDemonio.dispose();
+                game.reiDemonio = null;
+            }
             await game.transitionToMap2();
             game.sunLight.color.setHex(0xfff5e6);
             game.ambientLight.color.setHex(0xffffff);
