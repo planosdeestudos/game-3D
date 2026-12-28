@@ -624,22 +624,106 @@
         /**
          * Lago em anel (água escura), margens com colisão e ponte de madeira
          * do lado sul (eixo do portão) até o plateau do castelo.
+         * Texturas procedurais: tábuas com veios, pedra irregular e água ondulada.
          */
         _buildLakeAndBridge() {
             this._lakeMeshes = [];
             const keep = (m) => { this.scene.add(m); this._lakeMeshes.push(m); return m; };
+            const seed = (v) => () => { v = (v * 16807) % 2147483647; return v / 2147483647; };
+            const canvasTex = (size, rw, rh, draw) => {
+                const c = document.createElement('canvas');
+                c.width = c.height = size;
+                draw(c.getContext('2d'), size, seed(size + 3));
+                const t = new THREE.CanvasTexture(c);
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+                t.repeat.set(rw, rh);
+                t.anisotropy = 4;
+                return t;
+            };
+
+            // Tábuas: faixas ao longo do comprimento, com veios, juntas escuras, pregos e desgaste
+            const plankTex = canvasTex(256, 2, 12, (g, S, r) => {
+                g.fillStyle = '#2a1c10';
+                g.fillRect(0, 0, S, S);
+                const n = 8, pw = S / n;
+                for (let p = 0; p < n; p++) {
+                    const v = Math.floor(r() * 22) - 11;
+                    g.fillStyle = `rgb(${84 + v},${60 + v},${38 + v})`;
+                    g.fillRect(p * pw + 2, 0, pw - 4, S);
+                    for (let i = 0; i < 20; i++) {
+                        g.strokeStyle = `rgba(28,16,8,${0.12 + r() * 0.2})`;
+                        g.lineWidth = 0.7 + r();
+                        const x0 = p * pw + 4 + r() * (pw - 8);
+                        g.beginPath();
+                        g.moveTo(x0, 0);
+                        g.bezierCurveTo(x0 + (r() - 0.5) * 4, S * 0.3, x0 + (r() - 0.5) * 4, S * 0.7, x0 + (r() - 0.5) * 3, S);
+                        g.stroke();
+                    }
+                    for (let k = 0; k < 3; k++) {
+                        g.fillStyle = 'rgba(18,18,20,0.85)';
+                        g.beginPath();
+                        g.arc(p * pw + pw / 2, 30 + k * 100 + r() * 20, 1.6, 0, Math.PI * 2);
+                        g.fill();
+                    }
+                    for (let k = 0; k < 3; k++) {
+                        g.fillStyle = `rgba(18,12,6,${0.1 + r() * 0.15})`;
+                        g.beginPath();
+                        g.ellipse(p * pw + pw / 2, r() * S, 6 + r() * 8, 12 + r() * 20, 0, 0, Math.PI * 2);
+                        g.fill();
+                    }
+                }
+            });
+
+            // Pedra irregular (pilares e cabeceiras): blocos de tamanhos variados, juntas, limo
+            const stoneTex = canvasTex(256, 1, 1, (g, S, r) => {
+                g.fillStyle = '#2a2824';
+                g.fillRect(0, 0, S, S);
+                let y = 0;
+                while (y < S) {
+                    const h = 28 + r() * 22;
+                    let x = -r() * 50;
+                    while (x < S) {
+                        const w = 36 + r() * 58;
+                        const v = Math.floor(r() * 20) - 10;
+                        g.fillStyle = `rgb(${92 + v},${90 + v},${84 + v})`;
+                        g.fillRect(x + 2, y + 2, w - 4, h - 4);
+                        g.fillStyle = 'rgba(0,0,0,0.22)';
+                        g.fillRect(x + 2, y + h - 7, w - 4, 5);
+                        x += w;
+                    }
+                    y += h;
+                }
+                for (let i = 0; i < 40; i++) {
+                    g.fillStyle = r() < 0.7 ? 'rgba(110,126,90,0.28)' : 'rgba(40,60,36,0.3)';
+                    g.beginPath();
+                    g.arc(r() * S, r() * S, 2 + r() * 6, 0, Math.PI * 2);
+                    g.fill();
+                }
+            });
+
+            // Água: manchas e ondulações suaves, tom turvo
+            const waterTex = canvasTex(256, 6, 6, (g, S, r) => {
+                g.fillStyle = '#1c2d35';
+                g.fillRect(0, 0, S, S);
+                for (let i = 0; i < 140; i++) {
+                    const light = r() < 0.5;
+                    g.fillStyle = light ? `rgba(120,160,170,${0.03 + r() * 0.06})` : `rgba(6,14,18,${0.05 + r() * 0.1})`;
+                    g.beginPath();
+                    g.ellipse(r() * S, r() * S, 6 + r() * 18, 1 + r() * 2.5, (r() - 0.5) * 0.4, 0, Math.PI * 2);
+                    g.fill();
+                }
+            });
 
             // Água: anel que cobre o leito; a borda real aparece onde o terreno cruza o nível da água
             const waterGeo = new THREE.RingGeometry(LAKE.inner - 3.8, LAKE.outer + 4.2, 128);
             waterGeo.rotateX(-Math.PI / 2);
             const waterMat = new THREE.MeshStandardMaterial({
-                color: 0x0c1a24,
+                color: 0xffffff,
+                map: waterTex,
                 transparent: true,
-                opacity: 0.78,
-                roughness: 0.3,
-                metalness: 0.2,
-                emissive: 0x06121c,
-                emissiveIntensity: 0.2
+                opacity: 0.82,
+                roughness: 0.18,
+                metalness: 0.15
             });
             this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
             this.waterMesh.position.y = LAKE.water;
@@ -650,8 +734,8 @@
             const addShore = (R) => {
                 const n = Math.ceil((2 * Math.PI * R) / 2.2);
                 for (let i = 0; i < n; i++) {
-                    const a = (i / n) * Math.PI * 2;
-                    const x = Math.sin(a) * R, z = Math.cos(a) * R;
+                    const ang = (i / n) * Math.PI * 2;
+                    const x = Math.sin(ang) * R, z = Math.cos(ang) * R;
                     if (Math.abs(x) < LAKE.bridgeHalfW + 1.8 && z < -20) continue; // vão da ponte
                     this.colliders.push({ x, z, radius: 1.3, type: 'lake_shore' });
                 }
@@ -660,8 +744,9 @@
             addShore(LAKE.outer + 0.5);
 
             // Ponte
-            const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9, metalness: 0 });
-            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5a5650, roughness: 0.95, metalness: 0 });
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: plankTex, roughness: 0.92, metalness: 0 });
+            const timberMat = new THREE.MeshStandardMaterial({ color: 0x3a2818, roughness: 0.95, metalness: 0 });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: stoneTex, roughness: 0.96, metalness: 0 });
             const zIn = LAKE.bridgeZIn, zOut = LAKE.bridgeZOut;
             const L = zIn - zOut;
             const yIn = LAKE.bridgeYIn;
@@ -678,12 +763,27 @@
             deck.receiveShadow = true;
             keep(deck);
 
+            // Vigas transversais embaixo do tabuleiro
+            for (let z = zIn - 1.5; z > zOut + 1.5; z -= 2.6) {
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(LAKE.bridgeHalfW * 2 + 0.5, 0.26, 0.28), timberMat);
+                beam.position.set(0, deckY(z) - 0.42, z);
+                beam.castShadow = true;
+                keep(beam);
+            }
+
+            // Corrimão: longarinas e postes
             for (const sx of [-1, 1]) {
-                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, L + 1.0), woodMat);
-                rail.position.set(sx * (LAKE.bridgeHalfW - 0.07), midY + 0.35, midZ);
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, L + 1.0), timberMat);
+                rail.position.set(sx * (LAKE.bridgeHalfW - 0.07), midY + 0.72, midZ);
                 rail.rotation.x = tilt;
                 rail.castShadow = true;
                 keep(rail);
+                for (let z = zIn - 0.8; z > zOut + 0.8; z -= 2.8) {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.8, 0.16), woodMat);
+                    post.position.set(sx * (LAKE.bridgeHalfW - 0.07), deckY(z) + 0.4, z);
+                    post.castShadow = true;
+                    keep(post);
+                }
             }
 
             // Pilares de pedra nas cabeceiras
@@ -696,7 +796,7 @@
                 }
             }
 
-            // Pilares dentro da água sustentando o tabuleiro
+            // Pilares de pedra dentro da água sustentando o tabuleiro
             for (const z of [-42, -47, -52]) {
                 const top = deckY(z) - 0.3;
                 const bottom = LAKE.floor - 0.5;
@@ -704,6 +804,7 @@
                 for (const sx of [-1, 1]) {
                     const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, h, 8), stoneMat);
                     pier.position.set(sx * 1.2, bottom + h / 2, z);
+                    pier.castShadow = true;
                     keep(pier);
                 }
             }
