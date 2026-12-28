@@ -63,6 +63,13 @@ class Player {
         this.skinName = options.skinName ?? 'Guerreiro';
         this.invuln = 0;
         this.invulnDuration = 0.45;
+        // Rolagem (esquiva): estado do rolamento
+        this.rolling = false;
+        this.rollT = 0;
+        this.rollDur = 0.62;      // duração total (s)
+        this.rollSpeed = 6.8;     // deslocamento durante o rolamento (m/s)
+        this.rollCooldown = 0;
+        this.rollDir = { x: 0, z: 1 };
         /** Invencibilidade persistente (não toma dano enquanto ligada) */
         this.invincible = false;
 
@@ -136,6 +143,8 @@ class Player {
     // -------------------------------------------------------------------------
     initMesh() {
         this.group = new THREE.Group();
+        // YXZ: a inclinação do rolamento acontece no próprio corpo, antes do giro para a direção
+        this.group.rotation.order = 'YXZ';
         const m = this.mats;
 
         // ===== TORSO / ARMADURA =====
@@ -533,6 +542,11 @@ class Player {
     // -------------------------------------------------------------------------
     update(dt, keys, camYaw, firstPerson) {
         if (this.invuln > 0) this.invuln -= dt;
+        if (this.rollCooldown > 0) this.rollCooldown -= dt;
+        if (this.rolling) {
+            this.rollT += dt;
+            if (this.rollT >= this.rollDur) { this.rolling = false; this.rollT = 0; }
+        }
 
         const analogMoving = (typeof keys._moveX === 'number' && typeof keys._moveY === 'number')
             && (Math.abs(keys._moveX) > 0.05 || Math.abs(keys._moveY) > 0.05);
@@ -571,7 +585,7 @@ class Player {
             if (keys.KeyD) dir.x += 1;
         }
 
-        if (dir.lengthSq() > 0) {
+        if (dir.lengthSq() > 0 && !this.rolling) {
             // Mantém magnitude parcial do analógico (até 1)
             const mag = Math.min(1, dir.length());
             dir.normalize().multiplyScalar(mag).applyAxisAngle(this._tmpAxis, camYaw);
@@ -602,7 +616,13 @@ class Player {
             }
         }
 
-        if (keys.Space && this.isGrounded) {
+        // Durante o rolamento o corpo segue a direção fixa da esquiva
+        if (this.rolling) {
+            this.velocity.x = this.rollDir.x * this.rollSpeed;
+            this.velocity.z = this.rollDir.z * this.rollSpeed;
+        }
+
+        if (keys.Space && this.isGrounded && !this.rolling) {
             this.velocity.y = this.jumpForce;
             this.isGrounded = false;
         }
@@ -627,14 +647,107 @@ class Player {
 
         this.group.position.copy(this.position);
         this.group.rotation.y = this.rotationY;
+        this.group.rotation.x = 0;
+        if (this.rolling) this._applyRollTransform();
         // Garante mesh oculto em 1ª pessoa (evita ver as costas)
         if (firstPerson) this.group.visible = false;
         else if (this.group.visible === false) this.group.visible = true;
 
-        this.isBlocking = this.skinId === 'guerreiro' && !!(keys.KeyF || keys.Block);
+        this.isBlocking = this.skinId === 'guerreiro' && !!(keys.KeyF || keys.Block) && !this.rolling;
         this.animate(dt, moving);
         this._moving = moving;
         this._animateShield(dt);
+    }
+
+    // -------------------------------------------------------------------------
+    // ROLAGEM (esquiva): rola para a direção do movimento, ou para onde está virado
+    // -------------------------------------------------------------------------
+    /** Inicia a rolagem. Retorna false se não puder (no ar, cooldown, sem stamina, defendendo). */
+    roll() {
+        if (this.rolling || !this.isGrounded || this.rollCooldown > 0) return false;
+        if (this.isBlocking || this.stamina < 15) return false;
+
+        // Direção: a do movimento atual; se parado, a direção em que o corpo está virado
+        const vx = this.velocity.x, vz = this.velocity.z;
+        const sp = Math.hypot(vx, vz);
+        if (sp > 0.8) {
+            this.rollDir.x = vx / sp;
+            this.rollDir.z = vz / sp;
+        } else {
+            this.rollDir.x = Math.sin(this.rotationY);
+            this.rollDir.z = Math.cos(this.rotationY);
+        }
+        // O corpo já fica virado para o lado da rolagem
+        this.rotationY = Math.atan2(this.rollDir.x, this.rollDir.z);
+
+        this.rolling = true;
+        this.rollT = 0;
+        this.rollCooldown = this.rollDur + 0.25;
+        this.stamina -= 15;
+        this.invuln = Math.max(this.invuln, this.rollDur * 0.8); // esquiva: quase não leva dano
+        this.isAttacking = false;
+        this.attackCooldown = 0;
+        if (typeof Sound !== 'undefined') Sound.playFootstep?.();
+        return true;
+    }
+
+    /**
+     * Copia a posição lógica para o grupo visual, com o giro da rolagem.
+     * O engine chama isto a cada frame depois do update, então deve incluir o giro.
+     */
+    syncGroup() {
+        this.group.position.copy(this.position);
+        this.group.rotation.x = 0;
+        this.group.scale.setScalar(1);
+        if (this.rolling) this._applyRollTransform();
+    }
+
+    /** Progresso do rolamento, de 0 a 1. */
+    _rollProgress() {
+        return this.rolling ? Math.min(1, this.rollT / this.rollDur) : 0;
+    }
+
+    /**
+     * Gira o corpo em torno do próprio centro (meia altura), para que cabeça e pés
+     * passem por cima do chão sem afundar. Ordem YXZ: inclina no eixo local X e depois gira no Y.
+     */
+    _applyRollTransform() {
+        const p = this._rollProgress();
+        const th = p * Math.PI * 2;                 // uma volta completa, para a frente
+        // Encolhe para uma "bola" no meio do giro (o corpo inteiro gira sem bater no chão)
+        const s = 1 - 0.45 * Math.sin(p * Math.PI);
+        const h = 1.81;                             // metade da altura do corpo (~3.6 m), o centro do giro
+        const cs = Math.cos(th), sn = Math.sin(th);
+        // Origem do grupo compensada: o centro do corpo fica no mesmo lugar durante o giro
+        const oy = s * h * (1 - cs);
+        const oz = -s * h * sn;
+        const psi = this.rotationY;
+        this.group.position.x += oz * Math.sin(psi);
+        this.group.position.z += oz * Math.cos(psi);
+        this.group.position.y += oy;
+        this.group.rotation.x = th;
+        this.group.scale.setScalar(s);
+    }
+
+    /** Postura de rolagem: corpo encolhido, joelhos ao peito, braços abraçando, queixo baixo. */
+    _animateRollPose() {
+        // Sobe e desce suavemente: o corpo está mais fechado no meio do rolamento
+        const k = Math.sin(this._rollProgress() * Math.PI);
+        this.leftLeg.rotation.x = -2.0 * k;
+        this.rightLeg.rotation.x = -2.0 * k;
+        this.leftArm.rotation.x = -1.6 * k;
+        this.rightArm.rotation.x = -1.6 * k;
+        this.leftArm.rotation.z = 0.45 * k;   // braço esquerdo cola no corpo
+        this.rightArm.rotation.z = -0.45 * k; // braço direito cola no corpo
+        this.rightArm.rotation.y = 0;
+        this.torso.rotation.x = 0.55 * k;     // tronco curvado
+        this.torso.position.y = 1.55 - 0.12 * k;
+        this.headGroup.rotation.x = 0.6 * k;  // queixo para o peito
+        this.headGroup.position.y = 2.35 - 0.12 * k;
+        if (this.cape) {
+            this.cape.rotation.x = 0.12 + 0.9 * k;
+            this.cape.position.z = -0.45;
+        }
     }
 
     _resolveColliders() {
@@ -819,6 +932,11 @@ class Player {
             }
         }
 
+        if (this.rolling) {
+            this._animateRollPose();
+            return;
+        }
+
         if (this.isAttacking) {
             // Mago não usa ataque corpo a corpo
             if (this.isMageSkin && this.isMageSkin()) {
@@ -836,7 +954,11 @@ class Player {
         }
 
         this.rightArm.rotation.z = 0;
+        this.leftArm.rotation.z = 0;
         this.torso.rotation.y = 0;
+        this.torso.rotation.x = 0;
+        this.torso.position.y = 1.55;
+        this.headGroup.position.y = 2.35;
 
         if (!this.isGrounded) {
             this.leftArm.rotation.x = -0.85;

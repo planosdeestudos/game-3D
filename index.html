@@ -1908,7 +1908,7 @@ class GameEngine {
             }
             if (npc.group) npc.group.position.copy(npc.position);
         }
-        if (this.player.group) this.player.group.position.copy(this.player.position);
+        if (this.player.group) this.player.syncGroup();
     }
 
     async init() {
@@ -2195,6 +2195,8 @@ class GameEngine {
             if (e.code === 'KeyC') this.toggleCharacter();
             if (e.code === 'KeyK') this.toggleSkills();
             if (e.code === 'KeyV') this.toggleFirstPersonView();
+            // R — rolagem (esquiva): rola na direção do movimento e fica invulnerável por um instante
+            if (e.code === 'KeyR' && this.player && typeof this.player.roll === 'function') this.player.roll();
             // G — invencibilidade (não leva dano)
             if (e.code === 'KeyG') {
                 if (this.player && typeof this.player.toggleInvincible === 'function') {
