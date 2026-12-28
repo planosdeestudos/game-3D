@@ -142,6 +142,31 @@
         /** Piso plano na altura 0. */
         getTerrainHeight() { return 0; }
 
+        /**
+         * Empurra um corpo (inimigo) para fora das paredes e baús.
+         * Trata colisores em caixa (paredes: halfW/halfD) e em círculo (baús: radius).
+         */
+        resolveRadius(x, z, bodyR = 0.6) {
+            for (let pass = 0; pass < 2; pass++) {
+                for (const c of this.colliders) {
+                    if (c.halfW !== undefined) {
+                        // Caixa expandida pelo raio do corpo: empurra pelo eixo de menor penetração
+                        const ex = c.halfW + bodyR, ez = c.halfD + bodyR;
+                        const dx = x - c.x, dz = z - c.z;
+                        if (Math.abs(dx) < ex && Math.abs(dz) < ez) {
+                            const px = ex - Math.abs(dx), pz = ez - Math.abs(dz);
+                            if (px < pz) x = c.x + (dx >= 0 ? ex : -ex);
+                            else z = c.z + (dz >= 0 ? ez : -ez);
+                        }
+                    } else if (c.radius !== undefined) {
+                        const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), min = c.radius + bodyR;
+                        if (d < min && d > 0.001) { x += dx / d * (min - d); z += dz / d * (min - d); }
+                    }
+                }
+            }
+            return { x, z };
+        }
+
         update() {}
 
         async build() {
