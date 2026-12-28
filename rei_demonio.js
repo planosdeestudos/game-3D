@@ -43,6 +43,8 @@
     ];
 
     const _v = { x: 0, z: 0 };
+    // Inclinação da espada em repouso (positivo = ponta para a frente)
+    const SWORD_REST = 0.6;
 
     // ---------------------------------------------------------------------
     // MODELO
@@ -297,7 +299,8 @@
 
         // ----- Espada grande (mão direita) -----
         const sword = new THREE.Group();
-        sword.position.set(0, -2.15, 0.22);
+        sword.position.set(0, -2.15, 0.1);
+        sword.rotation.x = SWORD_REST;   // lâmina inclinada para a frente, na altura do peito
         armR.add(sword);
         add(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 12), mat.dark, 0, -0.05, 0, sword);             // punho
         add(new THREE.SphereGeometry(0.11, 12, 10), mat.armor, 0, -0.42, 0, sword);                      // pomo
@@ -632,7 +635,7 @@
                 p.armL.rotation.x = -0.15 + Math.sin(t * 1.6) * 0.05;
                 p.armR.rotation.x = -0.25 + Math.sin(t * 1.6 + 1) * 0.05;
             }
-            p.sword.rotation.x = 0;
+            p.sword.rotation.x = SWORD_REST;
 
             if (a && a.type === 'melee') {
                 // Espada erguida (0–0,45 s) e golpe para baixo (0,45–0,75 s)
