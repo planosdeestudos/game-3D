@@ -17,7 +17,7 @@
 
     const DEFAULTS = {
         mapSize: 220,
-        segments: 48,       // terreno mais leve (era 96)
+        segments: 96,       // mais vértices para as margens do lago
         waterLevel: -2.5,
         bound: 95,
         /** Muralha (mesmo estilo do mapa2 / Vale Selvagem) */
@@ -30,6 +30,19 @@
         gateAngle: Math.PI, // sul (-Z)
         treeCount: 14,      // menos árvores
         rockCount: 16
+    };
+
+    /** Lago em anel ao redor do castelo + ponte de madeira até o plateau (eixo sul, do portão) */
+    const LAKE = {
+        inner: 40,          // raio da borda interna do leito
+        outer: 50,          // raio da borda externa do leito
+        floor: -1.4,        // profundidade do leito
+        plateauEdgeY: 1.9,  // altura do plateau onde começa a margem interna
+        water: 0.0,         // nível da água
+        bridgeHalfW: 2.0,   // meia largura da ponte
+        bridgeZIn: -34,     // extremo da ponte no plateau
+        bridgeZOut: -57,    // extremo da ponte na margem externa
+        bridgeYIn: 1.9      // altura do tabuleiro no plateau
     };
 
     const _dummy = new THREE.Object3D();
@@ -65,6 +78,34 @@
         getTerrainHeight(x, z) {
             const dist = Math.hypot(x, z);
 
+            // Ponte: tabuleiro em rampa do plateau até a margem externa do lago
+            if (Math.abs(x) <= LAKE.bridgeHalfW && z <= LAKE.bridgeZIn && z >= LAKE.bridgeZOut) {
+                const t = (LAKE.bridgeZIn - z) / (LAKE.bridgeZIn - LAKE.bridgeZOut);
+                return LAKE.bridgeYIn + (this._landHeight(0, LAKE.bridgeZOut) - LAKE.bridgeYIn) * t;
+            }
+
+            // Lago em anel: margem interna, leito e margem externa
+            if (dist > LAKE.inner - 4 && dist < LAKE.outer + 5) {
+                if (dist < LAKE.inner) {
+                    const t = (dist - (LAKE.inner - 4)) / 4;
+                    const s = t * t * (3 - 2 * t);
+                    return LAKE.plateauEdgeY + (LAKE.floor - LAKE.plateauEdgeY) * s;
+                }
+                if (dist <= LAKE.outer) {
+                    return LAKE.floor + Math.sin(x * 0.7 + z * 0.5) * 0.12;
+                }
+                const t = (dist - LAKE.outer) / 5;
+                const s = t * t * (3 - 2 * t);
+                return LAKE.floor + (this._landHeight(x, z) - LAKE.floor) * s;
+            }
+
+            return this._landHeight(x, z);
+        }
+
+        /** Altura do terreno fora do lago (pátio, plateau e encosta). */
+        _landHeight(x, z) {
+            const dist = Math.hypot(x, z);
+
             // Pátio interno do castelo (quase plano)
             if (dist < 22) return 2.4;
 
@@ -79,18 +120,19 @@
             h += Math.sin(x * 0.04) * 1.4 + Math.cos(z * 0.035) * 1.1;
             h += Math.sin(x * 0.09 + z * 0.07) * 0.7;
 
-            // Depressão de neblina / fossos
-            const moat = Math.abs(dist - 48);
-            if (moat < 8) {
-                h -= (1 - moat / 8) * 2.2;
-            }
-
             // Elevação nas bordas
             if (dist > 70) {
                 h += (dist - 70) * 0.15;
             }
 
             return Math.max(-1.5, h);
+        }
+
+        /** Área do lago e da ponte (árvores e pedras não nascem aqui). */
+        _inLake(x, z) {
+            const r = Math.hypot(x, z);
+            if (r > LAKE.inner - 5 && r < LAKE.outer + 6) return true;
+            return Math.abs(x) < LAKE.bridgeHalfW + 3 && z < -20 && z > LAKE.bridgeZOut - 4;
         }
 
         // =====================================================================
@@ -175,22 +217,7 @@
             this.terrainMesh.name = 'terrain_map3';
             this.scene.add(this.terrainMesh);
 
-            // Água estagnada nos fossos (quase preta)
-            const waterGeo = new THREE.CircleGeometry(52, 48);
-            waterGeo.rotateX(-Math.PI / 2);
-            const waterMat = new THREE.MeshStandardMaterial({
-                color: 0x0c1220,
-                transparent: true,
-                opacity: 0.72,
-                roughness: 0.35,
-                metalness: 0.2,
-                emissive: 0x0a1628,
-                emissiveIntensity: 0.15
-            });
-            this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
-            this.waterMesh.position.y = 0.15;
-            this.waterMesh.name = 'moat_water';
-            this.scene.add(this.waterMesh);
+            this._buildLakeAndBridge();
         }
 
         /**
@@ -592,6 +619,94 @@
             tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
             tex.repeat.set(1, 2);
             return tex;
+        }
+
+        /**
+         * Lago em anel (água escura), margens com colisão e ponte de madeira
+         * do lado sul (eixo do portão) até o plateau do castelo.
+         */
+        _buildLakeAndBridge() {
+            this._lakeMeshes = [];
+            const keep = (m) => { this.scene.add(m); this._lakeMeshes.push(m); return m; };
+
+            // Água: anel que cobre o leito; a borda real aparece onde o terreno cruza o nível da água
+            const waterGeo = new THREE.RingGeometry(LAKE.inner - 3.8, LAKE.outer + 4.2, 128);
+            waterGeo.rotateX(-Math.PI / 2);
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x0c1a24,
+                transparent: true,
+                opacity: 0.78,
+                roughness: 0.3,
+                metalness: 0.2,
+                emissive: 0x06121c,
+                emissiveIntensity: 0.2
+            });
+            this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
+            this.waterMesh.position.y = LAKE.water;
+            this.waterMesh.name = 'moat_water';
+            keep(this.waterMesh);
+
+            // Colisores nas duas margens: não se entra na água, só pela ponte
+            const addShore = (R) => {
+                const n = Math.ceil((2 * Math.PI * R) / 2.2);
+                for (let i = 0; i < n; i++) {
+                    const a = (i / n) * Math.PI * 2;
+                    const x = Math.sin(a) * R, z = Math.cos(a) * R;
+                    if (Math.abs(x) < LAKE.bridgeHalfW + 1.8 && z < -20) continue; // vão da ponte
+                    this.colliders.push({ x, z, radius: 1.3, type: 'lake_shore' });
+                }
+            };
+            addShore(LAKE.inner - 0.5);
+            addShore(LAKE.outer + 0.5);
+
+            // Ponte
+            const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.9, metalness: 0 });
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5a5650, roughness: 0.95, metalness: 0 });
+            const zIn = LAKE.bridgeZIn, zOut = LAKE.bridgeZOut;
+            const L = zIn - zOut;
+            const yIn = LAKE.bridgeYIn;
+            const yOut = this._landHeight(0, zOut);
+            const midZ = (zIn + zOut) / 2;
+            const midY = (yIn + yOut) / 2;
+            const tilt = -Math.atan2(yIn - yOut, L);
+            const deckY = (z) => yIn + (yOut - yIn) * ((zIn - z) / L);
+
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(LAKE.bridgeHalfW * 2, 0.3, L + 1.0), woodMat);
+            deck.position.set(0, midY - 0.15, midZ);
+            deck.rotation.x = tilt;
+            deck.castShadow = true;
+            deck.receiveShadow = true;
+            keep(deck);
+
+            for (const sx of [-1, 1]) {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, L + 1.0), woodMat);
+                rail.position.set(sx * (LAKE.bridgeHalfW - 0.07), midY + 0.35, midZ);
+                rail.rotation.x = tilt;
+                rail.castShadow = true;
+                keep(rail);
+            }
+
+            // Pilares de pedra nas cabeceiras
+            for (const z of [zIn + 0.6, zOut - 0.6]) {
+                for (const sx of [-1, 1]) {
+                    const p = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, 0.9), stoneMat);
+                    p.position.set(sx * (LAKE.bridgeHalfW + 0.2), deckY(z) + 0.9, z);
+                    p.castShadow = true;
+                    keep(p);
+                }
+            }
+
+            // Pilares dentro da água sustentando o tabuleiro
+            for (const z of [-42, -47, -52]) {
+                const top = deckY(z) - 0.3;
+                const bottom = LAKE.floor - 0.5;
+                const h = top - bottom;
+                for (const sx of [-1, 1]) {
+                    const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, h, 8), stoneMat);
+                    pier.position.set(sx * 1.2, bottom + h / 2, z);
+                    keep(pier);
+                }
+            }
         }
 
         async _buildCastle() {
@@ -1069,8 +1184,9 @@
                 const r = 28 + Math.random() * 45;
                 const x = Math.cos(ang) * r;
                 const z = Math.sin(ang) * r;
-                // evita centro do pátio
+                // evita centro do pátio e o lago/ponte
                 if (Math.hypot(x, z) < 22) continue;
+                if (this._inLake(x, z)) continue;
                 const y = this.getTerrainHeight(x, z);
                 const h = 4 + Math.random() * 5;
                 const trunk = new THREE.Mesh(
@@ -1096,6 +1212,7 @@
                 const r = 15 + Math.random() * 55;
                 const x = Math.cos(ang) * r;
                 const z = Math.sin(ang) * r;
+                if (this._inLake(x, z)) continue;
                 const y = this.getTerrainHeight(x, z);
                 const s = 0.4 + Math.random() * 1.2;
                 const rock = new THREE.Mesh(
@@ -1413,6 +1530,11 @@
                 disposeMesh(this.waterMesh);
                 this.waterMesh = null;
             }
+            for (const m of this._lakeMeshes || []) {
+                this.scene.remove(m);
+                disposeMesh(m);
+            }
+            this._lakeMeshes = [];
             for (const inst of this._instanced) {
                 this.scene.remove(inst);
                 disposeMesh(inst);
