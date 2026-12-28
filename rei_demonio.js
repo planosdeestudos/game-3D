@@ -209,12 +209,12 @@
     function buildMesh() {
         const root = new THREE.Group();
         const mat = {
-            armor: new THREE.MeshStandardMaterial({ map: TEX.armor, bumpMap: TEX.armor, bumpScale: 0.03, roughness: 0.42, metalness: 0.75 }),
-            trim: new THREE.MeshStandardMaterial({ map: TEX.lacquer, color: 0xffffff, roughness: 0.38, metalness: 0.35, emissive: 0x2a0000, emissiveIntensity: 0.6 }),
+            armor: new THREE.MeshStandardMaterial({ map: TEX.armor, bumpMap: TEX.armor, bumpScale: 0.03, roughness: 0.5, metalness: 0.45 }),
+            trim: new THREE.MeshStandardMaterial({ map: TEX.lacquer, roughness: 0.38, metalness: 0.35, emissive: 0x2a0000, emissiveIntensity: 0.6 }),
             dark: new THREE.MeshStandardMaterial({ map: TEX.charred, bumpMap: TEX.charred, bumpScale: 0.04, roughness: 0.85, metalness: 0.08 }),
             horn: new THREE.MeshStandardMaterial({ map: TEX.bone, bumpMap: TEX.bone, bumpScale: 0.05, roughness: 0.6, metalness: 0.05 }),
             eye: new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff2200, emissiveIntensity: 1.6 }),
-            blade: new THREE.MeshStandardMaterial({ map: TEX.blade, roughness: 0.22, metalness: 0.95 }),
+            blade: new THREE.MeshStandardMaterial({ map: TEX.blade, color: 0xffffff, roughness: 0.4, metalness: 0.15, emissive: 0x1a1a22, emissiveIntensity: 0.6 }),
             edge: new THREE.MeshStandardMaterial({ color: 0xff4d1a, emissive: 0xff3300, emissiveIntensity: 1.2 }),
             cape: new THREE.MeshStandardMaterial({ map: TEX.cloth, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide }),
             ring: new THREE.MeshStandardMaterial({ color: 0xff2a00, emissive: 0xff2200, emissiveIntensity: 1.1, transparent: true, opacity: 0.7 })
@@ -226,82 +226,121 @@
             (parent || root).add(o);
             return o;
         };
+        // Sólido de revolução: pontos [raio, y] em ordem crescente de y
+        const lathe = (pts, m, x, y, z, parent, sx = 1, sy = 1, sz = 1) => {
+            const geo = new THREE.LatheGeometry(pts.map(([r, yy]) => new THREE.Vector2(r, yy)), 28);
+            const o = add(geo, m, x, y, z, parent);
+            o.scale.set(sx, sy, sz);
+            return o;
+        };
+        // Tubo curvo que segue uma lista de pontos (chifres, espinhos, guarda da espada)
+        const tube = (pts, radius, m, parent) => {
+            const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+            return add(new THREE.TubeGeometry(curve, 24, radius, 10, false), m, 0, 0, 0, parent);
+        };
 
-        // Pernas (pivô no quadril)
+        // ----- Pernas (pivô no quadril) -----
         const makeLeg = (x) => {
             const hip = new THREE.Group();
             hip.position.set(x, 2.1, 0);
             root.add(hip);
-            add(new THREE.CylinderGeometry(0.34, 0.3, 1.0, 10), mat.armor, 0, -0.5, 0, hip);
-            add(new THREE.CylinderGeometry(0.28, 0.24, 1.0, 10), mat.dark, 0, -1.5, 0, hip);
-            add(new THREE.BoxGeometry(0.8, 0.4, 1.2), mat.trim, 0, -2.0, 0.18, hip);
+            lathe([[0.24, -1.0], [0.34, -0.7], [0.38, -0.35], [0.36, 0.0]], mat.armor, 0, 0, 0, hip);     // coxa
+            lathe([[0.17, -1.92], [0.22, -1.6], [0.26, -1.25], [0.25, -1.0]], mat.dark, 0, 0, 0, hip);    // canela
+            add(new THREE.SphereGeometry(0.38, 14, 10), mat.dark, 0, -2.0, 0.12, hip).scale.set(1, 0.6, 1.4); // casco
             return hip;
         };
         const legL = makeLeg(-0.5);
         const legR = makeLeg(0.5);
 
         // Quadril
-        add(new THREE.BoxGeometry(1.5, 0.6, 1.0), mat.dark, 0, 2.2, 0);
+        lathe([[0.5, 0.0], [0.62, 0.25], [0.66, 0.45], [0.6, 0.55]], mat.dark, 0, 2.05, 0);
 
-        // Torso (pivô na cintura)
+        // ----- Torso (pivô na cintura) -----
         const torso = new THREE.Group();
-        torso.position.set(0, 2.3, 0);
+        torso.position.set(0, 2.2, 0);
         root.add(torso);
-        add(new THREE.BoxGeometry(2.1, 1.9, 1.3), mat.armor, 0, 1.0, 0, torso);
-        add(new THREE.BoxGeometry(1.5, 1.4, 0.16), mat.trim, 0, 1.05, 0.72, torso);     // peitoral vermelho
-        add(new THREE.BoxGeometry(1.7, 0.3, 1.1), mat.dark, 0, 0.1, 0, torso);          // cinto
-        add(new THREE.SphereGeometry(0.16, 10, 8), mat.edge, 0, 1.05, 0.8, torso);      // gema no peito
+        lathe([[0.6, 0.0], [0.78, 0.2], [0.86, 0.55], [0.98, 1.0], [1.02, 1.35], [0.92, 1.7], [0.72, 1.92], [0.4, 2.0]],
+            mat.armor, 0, 0, 0, torso, 1.2, 1, 0.86);
+        // Cinto de couro com fivela
+        lathe([[0.8, 0.1], [0.9, 0.2], [0.9, 0.3], [0.8, 0.4]], mat.dark, 0, 0.0, 0, torso, 1.3, 1, 0.92);
+        add(new THREE.BoxGeometry(0.28, 0.24, 0.1), mat.trim, 0, 0.25, 0.85, torso);
+        // Peitoral de laca vermelha
+        add(new THREE.SphereGeometry(0.5, 20, 14), mat.trim, 0, 1.2, 0.92, torso).scale.set(0.95, 1.1, 0.24);
+        add(new THREE.SphereGeometry(0.11, 12, 8), mat.edge, 0, 1.2, 1.02, torso);    // gema no peito
+        // Gola
+        add(new THREE.TorusGeometry(0.66, 0.13, 12, 28), mat.dark, 0, 2.0, 0, torso).rotation.x = Math.PI / 2;
 
-        // Ombreiras com espinhos
+        // ----- Ombreiras com espinhos curvos -----
         for (const sx of [-1, 1]) {
-            add(new THREE.SphereGeometry(0.72, 12, 10), mat.armor, sx * 1.3, 1.85, 0, torso);
-            for (let i = 0; i < 2; i++) {
-                const sp = add(new THREE.ConeGeometry(0.16, 0.9, 6), mat.horn, sx * (1.3 + i * 0.25), 2.5 + i * 0.1, 0, torso);
-                sp.rotation.z = -sx * (0.35 + i * 0.25);
-            }
+            add(new THREE.SphereGeometry(0.78, 18, 12), mat.armor, sx * 1.42, 1.78, 0, torso).scale.set(1, 0.72, 1);
+            add(new THREE.SphereGeometry(0.92, 18, 12), mat.dark, sx * 1.42, 1.62, 0, torso).scale.set(1, 0.28, 1);
+            tube([[sx * 1.42, 2.35, 0.25], [sx * 1.7, 2.85, 0.2], [sx * 1.95, 3.35, 0.05]], 0.1, mat.horn, torso);
+            tube([[sx * 1.42, 2.3, -0.2], [sx * 1.8, 2.7, -0.3], [sx * 2.0, 3.1, -0.5]], 0.09, mat.horn, torso);
         }
 
-        // Braços (pivôs nos ombros)
+        // ----- Braços (pivôs nos ombros) -----
         const makeArm = (sx) => {
             const arm = new THREE.Group();
-            arm.position.set(sx * 1.4, 1.7, 0);
+            arm.position.set(sx * 1.45, 1.7, 0);
             torso.add(arm);
-            add(new THREE.CylinderGeometry(0.28, 0.24, 1.9, 10), mat.armor, 0, -0.95, 0, arm);
-            add(new THREE.SphereGeometry(0.3, 10, 8), mat.dark, 0, -1.9, 0.05, arm);       // mão
+            lathe([[0.2, -1.3], [0.3, -0.9], [0.34, -0.45], [0.3, 0.0]], mat.armor, 0, 0, 0, arm);        // braço
+            lathe([[0.25, -2.0], [0.28, -1.6], [0.32, -1.25], [0.3, -1.05]], mat.trim, 0, 0, 0, arm);     // braçadeira
+            add(new THREE.SphereGeometry(0.26, 14, 10), mat.dark, 0, -2.15, 0, arm).scale.set(1, 1.1, 0.9); // mão
+            for (let i = -1; i <= 1; i++) {                                                               // garras
+                const c = add(new THREE.ConeGeometry(0.06, 0.36, 8), mat.horn, i * 0.11, -2.42, 0.06, arm);
+                c.rotation.x = Math.PI;
+            }
             return arm;
         };
         const armL = makeArm(-1);
         const armR = makeArm(1);
 
-        // Espada grande na mão direita
+        // ----- Espada grande (mão direita) -----
         const sword = new THREE.Group();
-        sword.position.set(0, -1.9, 0.25);
+        sword.position.set(0, -2.15, 0.22);
         armR.add(sword);
-        add(new THREE.BoxGeometry(0.14, 0.45, 0.14), mat.dark, 0, -0.1, 0, sword);       // punho
-        add(new THREE.BoxGeometry(1.0, 0.16, 0.16), mat.trim, 0, 0.2, 0, sword);         // guarda
-        add(new THREE.BoxGeometry(0.22, 3.4, 0.06), mat.blade, 0, 1.95, 0, sword);       // lâmina
-        add(new THREE.BoxGeometry(0.03, 3.4, 0.08), mat.edge, 0.11, 1.95, 0, sword);     // fio de fogo
+        add(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 12), mat.dark, 0, -0.05, 0, sword);             // punho
+        add(new THREE.SphereGeometry(0.11, 12, 10), mat.armor, 0, -0.42, 0, sword);                      // pomo
+        tube([[-0.75, 0.12, 0], [-0.35, 0.22, 0], [0, 0.17, 0], [0.35, 0.22, 0], [0.75, 0.12, 0]], 0.07, mat.trim, sword); // guarda
+        const bladeShape = new THREE.Shape();
+        bladeShape.moveTo(-0.15, 0); bladeShape.lineTo(0.15, 0);
+        bladeShape.lineTo(0.13, 2.7); bladeShape.lineTo(0.0, 3.3); bladeShape.lineTo(-0.13, 2.7);
+        bladeShape.closePath();
+        const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 });
+        const blade = add(bladeGeo, mat.blade, 0, 0.2, -0.025, sword);
+        blade.castShadow = true;
+        add(new THREE.BoxGeometry(0.03, 2.8, 0.03), mat.edge, 0, 1.75, 0.06, sword);                   // sulco de fogo
 
-        // Cabeça (pivô no pescoço)
+        // ----- Cabeça (pivô no pescoço) -----
         const head = new THREE.Group();
         head.position.set(0, 2.05, 0);
         torso.add(head);
-        add(new THREE.SphereGeometry(0.62, 14, 12), mat.dark, 0, 0.45, 0, head);
-        add(new THREE.BoxGeometry(0.9, 0.35, 0.8), mat.armor, 0, 0.0, 0.15, head);        // mandíbula
+        add(new THREE.SphereGeometry(0.62, 22, 16), mat.dark, 0, 0.5, 0, head).scale.set(0.92, 1.05, 1.0); // crânio
+        add(new THREE.SphereGeometry(0.5, 16, 10), mat.armor, 0, 0.84, 0.3, head).scale.set(1.35, 0.22, 0.6); // arcada
+        add(new THREE.SphereGeometry(0.5, 16, 12), mat.dark, 0, 0.02, 0.22, head).scale.set(0.95, 0.5, 0.9);    // mandíbula
+        for (const x of [-0.2, -0.07, 0.07, 0.2]) {
+            add(new THREE.ConeGeometry(0.035, 0.18, 6), mat.horn, x, 0.12, 0.6, head);                       // dentes
+        }
         for (const sx of [-1, 1]) {
-            const e = add(new THREE.SphereGeometry(0.12, 8, 6), mat.eye, sx * 0.24, 0.5, 0.56, head);
-            e.name = 'eye';
-            const h = add(new THREE.ConeGeometry(0.16, 1.6, 8), mat.horn, sx * 0.46, 1.05, -0.05, head);
-            h.rotation.z = -sx * 0.5;
-            h.rotation.x = -0.3;
+            add(new THREE.SphereGeometry(0.12, 12, 8), mat.eye, sx * 0.23, 0.5, 0.56, head).scale.set(1.6, 0.55, 0.7); // olho em brasa
+            tube([[sx * 0.45, 0.95, -0.05], [sx * 0.72, 1.25, 0.0], [sx * 0.82, 1.6, -0.15], [sx * 0.7, 1.9, -0.42]], 0.17, mat.horn, head); // chifre
+            tube([[sx * 0.45, 0.0, 0.45], [sx * 0.6, 0.15, 0.6], [sx * 0.5, 0.45, 0.7]], 0.06, mat.horn, head); // presa
         }
 
-        // Capa
+        // ----- Capa com dobras e pontas rasgadas -----
         const cape = new THREE.Group();
-        cape.position.set(0, 1.9, -0.7);
+        cape.position.set(0, 1.85, -0.8);
         torso.add(cape);
-        const capeMesh = add(new THREE.PlaneGeometry(2.4, 3.6), mat.cape, 0, -1.2, -0.05, cape);
-        capeMesh.rotation.x = 0.08;
+        const cg = new THREE.PlaneGeometry(2.7, 4.2, 14, 16);
+        const cpos = cg.attributes.position;
+        for (let i = 0; i < cpos.count; i++) {
+            const x = cpos.getX(i), y = cpos.getY(i);
+            cpos.setZ(i, Math.sin(x * 2.2 + y * 0.9) * 0.1 - Math.max(0, -y - 1.2) * 0.04);
+            if (y < -1.95) cpos.setY(i, y - rnd() * 0.35);  // pontas rasgadas
+        }
+        cg.computeVertexNormals();
+        const capeMesh = add(cg, mat.cape, 0, -2.1, 0, cape);
+        capeMesh.rotation.x = 0.04;
 
         // Anel vermelho no chão (marca o território)
         const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 2.8, 48), mat.ring);
@@ -311,7 +350,7 @@
 
         // Barra de vida e nome (olham para a câmera)
         const hud = new THREE.Group();
-        hud.position.set(0, 5.4, 0);
+        hud.position.set(0, 5.5, 0);
         root.add(hud);
         const barBg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.24), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.8, depthWrite: false }));
         const barFg = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.16), new THREE.MeshBasicMaterial({ color: 0xdc2626, depthWrite: false }));
