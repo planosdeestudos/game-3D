@@ -540,6 +540,7 @@
                 <div class="flex gap-2">
                     <button class="mobile-btn" id="btn-sprint" title="Correr"><i class="fa-solid fa-person-running"></i></button>
                     <button class="mobile-btn" id="btn-jump" title="Pular"><i class="fa-solid fa-up-long"></i></button>
+                    <button class="mobile-btn" id="btn-roll" title="Rolar"><i class="fa-solid fa-arrows-rotate"></i></button>
                 </div>
                 <div class="flex gap-2">
                     <button class="mobile-btn" id="btn-block" title="Defender"><i class="fa-solid fa-shield"></i></button>
@@ -2293,6 +2294,10 @@ class GameEngine {
         tap('btn-inv-mobile', this.toggleInventory);
         tap('btn-cam-mobile', this.toggleFirstPersonView);
         tap('btn-pause-mobile', this.togglePause);
+        // Rolagem (mesma ação da tecla R)
+        tap('btn-roll', function () {
+            if (!this.isPaused && this.player && typeof this.player.roll === 'function') this.player.roll();
+        });
 
         // ——— Joystick virtual ———
         this._joy = { active: false, id: null, cx: 0, cy: 0, maxR: 48, x: 0, y: 0 };
