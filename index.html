@@ -18,6 +18,7 @@
     <script src="mapa3.js"></script>
     <script src="castelo.js"></script>
     <script src="mapa4.js"></script>
+    <script src="labirinto.js"></script>
     <script src="dragao.js"></script>
     <script src="arvores.js"></script>
     <script src="casas.js"></script>
@@ -2874,6 +2875,8 @@ class GameEngine {
     updateDayNight(dt) {
         // Caverna do Dragão tem céu próprio (mapa4.js)
         if (DragonCave.atmosphere(this)) return;
+        // Labirinto dos Monstros (labirinto.js) tem penumbra própria
+        if (Labirinto.atmosphere(this)) return;
         // Sempre dia: trava o ciclo no meio do dia e desativa a noite
         if (this.alwaysDay) {
             this.dayTime = 0.35; // ~8:24 AM — sol alto
@@ -3041,7 +3044,7 @@ class GameEngine {
             }
         }
         // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
-        if (!found && this.mapId === 2 && this.world && typeof this.world.getDungeonInteract === 'function') {
+        if (!found && (this.mapId === 2 || this.mapId === 6) && this.world && typeof this.world.getDungeonInteract === 'function') {
             const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
             if (di) {
                 document.getElementById('interaction-text').textContent = di.label;
@@ -4347,7 +4350,7 @@ class GameEngine {
         }
 
         // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
-        if (this.mapId === 2 && this.world && typeof this.world.getDungeonInteract === 'function') {
+        if ((this.mapId === 2 || this.mapId === 6) && this.world && typeof this.world.getDungeonInteract === 'function') {
             const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
             if (di) {
                 di.run(this);

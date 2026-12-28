@@ -261,6 +261,7 @@
 
             await progress(45, 'Erguendo esconderijo dos ladrões...');
             this._buildBanditHideout();
+            this._buildLabyrinthEntrance();
 
             await progress(50, 'Plantando floresta densa...');
             if (typeof TreeSystem !== 'undefined') {
@@ -270,7 +271,7 @@
                     minDistFromCenter: 18,
                     avoidWallInner: (this.cfg.wallRadius || 110) - 8,
                     avoidWallOuter: (this.cfg.wallRadius || 110) + 10,
-                    avoidZones: [this._hideoutZone, this._dungeonZone].filter(Boolean)
+                    avoidZones: [this._hideoutZone, this._dungeonZone, this._labyZone].filter(Boolean)
                 });
                 await this._trees.build(progress);
                 if (Array.isArray(this._trees.colliders)) {
@@ -1632,6 +1633,46 @@
                 if (d2 < pt.radius * pt.radius && d2 < bd) { bd = d2; best = pt; }
             }
             return best ? { label: best.label, run: best.run } : null;
+        }
+
+        /** Arco de entrada do Labirinto dos Monstros (mapa 6), na mata da Vale. */
+        _buildLabyrinthEntrance() {
+            const e = (typeof LABIRINTO_ENTRANCE !== 'undefined') ? LABIRINTO_ENTRANCE : { x: 80, z: 30 };
+            const x = e.x, z = e.z;
+            const y = this.getTerrainHeight(x, z);
+            const stone = new THREE.MeshStandardMaterial({ color: 0x4a4740, roughness: 0.95, metalness: 0 });
+            const dark = new THREE.MeshStandardMaterial({ color: 0x1d1b17, roughness: 1, metalness: 0 });
+            const glow = new THREE.MeshBasicMaterial({ color: 0x7c3aed, transparent: true, opacity: 0.75, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+            const group = new THREE.Group();
+            group.position.set(x, y, z);
+
+            // Duas colunas e a verga do arco (sentido leste-oeste, de frente para o sul)
+            for (const sx of [-1.6, 1.6]) {
+                const col = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.2, 1.1), stone);
+                col.position.set(sx, 2.1, 0);
+                col.castShadow = true;
+                group.add(col);
+                this.colliders.push({ x: x + sx, z: z, halfW: 0.55, halfD: 0.55, type: 'lab_gate' });
+            }
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.9, 1.2), dark);
+            lintel.position.set(0, 4.45, 0);
+            lintel.castShadow = true;
+            group.add(lintel);
+            // Runa brilhante no chão, marcando o ponto de interação
+            const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.9, 32), glow);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(0, 0.06, 1.2);
+            group.add(ring);
+
+            this.scene.add(group);
+            this._labyGroup = group;
+            this._labyZone = { x, z, r: 5 };
+            if (!this._dungeonPts) this._dungeonPts = [];
+            this._dungeonPts.push({
+                kind: 'labyrinth', x, z: z + 1.2, y, radius: 2.4,
+                label: 'Entrar no Labirinto dos Monstros',
+                run: (g) => Labirinto.enter(g)
+            });
         }
 
         async _buildTrees() {
