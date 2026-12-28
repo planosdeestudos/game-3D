@@ -4201,7 +4201,7 @@ class GameEngine {
             const dmgStr = (item.damage != null) ? ` · Dano ${item.damage}` : '';
             html += `<div class="flex items-center gap-3 bg-slate-900/70 border border-slate-700 rounded-xl p-3">
                 ${item.type === 'weapon' && item.weaponId
-                    ? `<img src="img/armas/${item.weaponId}.png" alt="${item.name}" loading="lazy" class="w-10 h-10 shrink-0 object-contain rounded-lg bg-amber-900/40">`
+                    ? `<img src="img/armas/${item.weaponId}.png" alt="${item.name}" loading="lazy" class="w-14 h-14 shrink-0 object-contain rounded-lg border border-amber-700/60" style="background:radial-gradient(circle at 50% 45%, #f1e4c2 0%, #c9ad74 70%, #8f7444 100%)">`
                     : `<div class="w-10 h-10 rounded-lg bg-amber-900/40 flex items-center justify-center text-lg" style="color:${rColor}">
                     <i class="fa-solid ${this.normalizeIcon(item.icon)}"></i>
                 </div>`}
