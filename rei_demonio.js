@@ -47,17 +47,176 @@
     // ---------------------------------------------------------------------
     // MODELO
     // ---------------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // TEXTURAS PROCEDURAIS (canvas): aço, laca, couro queimado, osso, lâmina e tecido
+    // ---------------------------------------------------------------------
+    let _seed = 4242;
+    const rnd = () => { _seed = (_seed * 16807) % 2147483647; return _seed / 2147483647; };
+
+    function makeTex(size, draw, repeat) {
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const g = c.getContext('2d');
+        draw(g, size);
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        if (repeat) t.repeat.set(repeat[0], repeat[1]);
+        t.anisotropy = 4;
+        return t;
+    }
+
+    function speckle(g, s, n, colorFn, maxR) {
+        for (let i = 0; i < n; i++) {
+            g.fillStyle = colorFn();
+            g.beginPath();
+            g.arc(rnd() * s, rnd() * s, 0.5 + rnd() * maxR, 0, Math.PI * 2);
+            g.fill();
+        }
+    }
+
+    function scratches(g, s, n, colorFn) {
+        g.lineWidth = 1;
+        for (let i = 0; i < n; i++) {
+            g.strokeStyle = colorFn();
+            const x = rnd() * s, y = rnd() * s, a = rnd() * Math.PI, l = 18 + rnd() * 60;
+            g.beginPath();
+            g.moveTo(x, y);
+            g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+            g.stroke();
+        }
+    }
+
+    function drawArmor(g, s) {
+        g.fillStyle = '#2a1316';
+        g.fillRect(0, 0, s, s);
+        // Placas com bordas escuras e rebites
+        g.lineWidth = 4;
+        g.strokeStyle = 'rgba(0,0,0,0.7)';
+        for (let y = 0; y < s; y += s / 2) for (let x = 0; x < s; x += s / 2) g.strokeRect(x + 4, y + 4, s / 2 - 8, s / 2 - 8);
+        for (const [x, y] of [[s * 0.25, s * 0.25], [s * 0.75, s * 0.25], [s * 0.25, s * 0.75], [s * 0.75, s * 0.75]]) {
+            const grd = g.createRadialGradient(x - 1, y - 1, 1, x, y, 5);
+            grd.addColorStop(0, '#b8a79c'); grd.addColorStop(1, '#4a3f3a');
+            g.fillStyle = grd;
+            g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill();
+        }
+        // Sujeira, desgaste e arranhões
+        speckle(g, s, 900, () => `rgba(${rnd() < 0.5 ? '0,0,0' : '90,40,40'},${0.15 + rnd() * 0.2})`, 1.6);
+        scratches(g, s, 120, () => `rgba(200,190,190,${0.06 + rnd() * 0.14})`);
+    }
+
+    function drawLacquer(g, s) {
+        g.fillStyle = '#6b1116';
+        g.fillRect(0, 0, s, s);
+        // Filigrana dourada discreta
+        g.strokeStyle = 'rgba(184,134,11,0.45)';
+        g.lineWidth = 1.5;
+        for (let i = 0; i < 6; i++) {
+            const y = (i + 0.5) * s / 6;
+            g.beginPath();
+            g.moveTo(0, y);
+            g.bezierCurveTo(s * 0.3, y - 14, s * 0.6, y + 14, s, y);
+            g.stroke();
+        }
+        speckle(g, s, 400, () => `rgba(30,0,0,${0.1 + rnd() * 0.15})`, 2);
+        scratches(g, s, 40, () => `rgba(255,180,160,${0.05 + rnd() * 0.08})`);
+    }
+
+    function drawCharred(g, s) {
+        g.fillStyle = '#1c0d0d';
+        g.fillRect(0, 0, s, s);
+        // Rachaduras com veias avermelhadas
+        for (let i = 0; i < 26; i++) {
+            let x = rnd() * s, y = rnd() * s;
+            g.strokeStyle = rnd() < 0.5 ? 'rgba(120,20,10,0.55)' : 'rgba(0,0,0,0.8)';
+            g.lineWidth = 0.8 + rnd() * 1.2;
+            g.beginPath();
+            g.moveTo(x, y);
+            for (let k = 0; k < 6; k++) {
+                x += (rnd() - 0.5) * 30;
+                y += (rnd() - 0.5) * 30;
+                g.lineTo(x, y);
+            }
+            g.stroke();
+        }
+        speckle(g, s, 500, () => `rgba(${rnd() < 0.5 ? '0,0,0' : '60,30,20'},${0.2 + rnd() * 0.25})`, 2.2);
+    }
+
+    function drawBone(g, s) {
+        g.fillStyle = '#5a4636';
+        g.fillRect(0, 0, s, s);
+        // Estrias longitudinais do chifre
+        for (let x = 0; x < s; x += 3) {
+            g.fillStyle = `rgba(${rnd() < 0.5 ? '255,235,210' : '0,0,0'},${0.05 + rnd() * 0.12})`;
+            g.fillRect(x, 0, 1 + rnd() * 2, s);
+        }
+        speckle(g, s, 200, () => `rgba(20,12,8,${0.2 + rnd() * 0.2})`, 2);
+    }
+
+    function drawBlade(g, s) {
+        g.fillStyle = '#7d828d';
+        g.fillRect(0, 0, s, s);
+        // Aço escovado (riscos longos e finos)
+        for (let i = 0; i < 160; i++) {
+            g.strokeStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '30,34,40'},${0.05 + rnd() * 0.15})`;
+            g.lineWidth = 0.6 + rnd();
+            const y = rnd() * s;
+            g.beginPath();
+            g.moveTo(0, y);
+            g.lineTo(s, y + (rnd() - 0.5) * 4);
+            g.stroke();
+        }
+        // Runa gravada no centro
+        g.strokeStyle = 'rgba(40,20,20,0.6)';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(s * 0.5, s * 0.2); g.lineTo(s * 0.5, s * 0.8);
+        g.moveTo(s * 0.4, s * 0.35); g.lineTo(s * 0.6, s * 0.35);
+        g.stroke();
+    }
+
+    function drawCloth(g, s) {
+        g.fillStyle = '#15070b';
+        g.fillRect(0, 0, s, s);
+        // Trama diagonal do tecido
+        g.strokeStyle = 'rgba(0,0,0,0.35)';
+        g.lineWidth = 1;
+        for (let i = -s; i < s * 2; i += 4) {
+            g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke();
+            g.beginPath(); g.moveTo(i, s); g.lineTo(i + s, 0); g.stroke();
+        }
+        // Rasgos e manchas escuras
+        for (let i = 0; i < 14; i++) {
+            g.fillStyle = `rgba(0,0,0,${0.3 + rnd() * 0.4})`;
+            const x = rnd() * s, y = rnd() * s;
+            g.beginPath();
+            g.moveTo(x, y);
+            for (let k = 0; k < 5; k++) g.lineTo(x + (rnd() - 0.5) * 26, y + (rnd() - 0.5) * 26);
+            g.closePath();
+            g.fill();
+        }
+        speckle(g, s, 300, () => `rgba(80,20,30,${0.1 + rnd() * 0.12})`, 1.5);
+    }
+
+    const TEX = {
+        armor: makeTex(256, drawArmor, [1, 1]),
+        lacquer: makeTex(256, drawLacquer, [1, 1]),
+        charred: makeTex(256, drawCharred, [1, 1]),
+        bone: makeTex(256, drawBone, [1, 2]),
+        blade: makeTex(256, drawBlade, [1, 1]),
+        cloth: makeTex(256, drawCloth, [1, 1])
+    };
+
     function buildMesh() {
         const root = new THREE.Group();
         const mat = {
-            armor: new THREE.MeshStandardMaterial({ color: 0x2b0b0e, roughness: 0.45, metalness: 0.7 }),
-            trim: new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.4, metalness: 0.6, emissive: 0x2a0000, emissiveIntensity: 0.6 }),
-            dark: new THREE.MeshStandardMaterial({ color: 0x140708, roughness: 0.9, metalness: 0.1 }),
-            horn: new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.6, metalness: 0.2 }),
+            armor: new THREE.MeshStandardMaterial({ map: TEX.armor, bumpMap: TEX.armor, bumpScale: 0.03, roughness: 0.42, metalness: 0.75 }),
+            trim: new THREE.MeshStandardMaterial({ map: TEX.lacquer, color: 0xffffff, roughness: 0.38, metalness: 0.35, emissive: 0x2a0000, emissiveIntensity: 0.6 }),
+            dark: new THREE.MeshStandardMaterial({ map: TEX.charred, bumpMap: TEX.charred, bumpScale: 0.04, roughness: 0.85, metalness: 0.08 }),
+            horn: new THREE.MeshStandardMaterial({ map: TEX.bone, bumpMap: TEX.bone, bumpScale: 0.05, roughness: 0.6, metalness: 0.05 }),
             eye: new THREE.MeshStandardMaterial({ color: 0xff3b1f, emissive: 0xff2200, emissiveIntensity: 1.6 }),
-            blade: new THREE.MeshStandardMaterial({ color: 0x6b6f7a, roughness: 0.3, metalness: 0.9 }),
+            blade: new THREE.MeshStandardMaterial({ map: TEX.blade, roughness: 0.22, metalness: 0.95 }),
             edge: new THREE.MeshStandardMaterial({ color: 0xff4d1a, emissive: 0xff3300, emissiveIntensity: 1.2 }),
-            cape: new THREE.MeshStandardMaterial({ color: 0x12040a, roughness: 0.95, side: THREE.DoubleSide }),
+            cape: new THREE.MeshStandardMaterial({ map: TEX.cloth, roughness: 0.95, metalness: 0.02, side: THREE.DoubleSide }),
             ring: new THREE.MeshStandardMaterial({ color: 0xff2a00, emissive: 0xff2200, emissiveIntensity: 1.1, transparent: true, opacity: 0.7 })
         };
         const add = (geo, m, x, y, z, parent) => {
