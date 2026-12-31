@@ -17,6 +17,9 @@
     const KING_HOME = { x: 0, z: 2 };         // o Rei fica entre o trono e a chegada
 
     global.REINO_DEMONIACO_SPAWN = SPAWN;
+    // Portão na Vale Selvagem que leva direto ao reino (e é o ponto de volta)
+    const VALE_GATE = { x: 60, z: 0 };
+    global.REINO_VALE_GATE = VALE_GATE;
 
     let _seed = 777;
     const rnd = () => { _seed = (_seed * 16807) % 2147483647; return _seed / 2147483647; };
@@ -449,7 +452,7 @@
             await game.transitionToMap2();
             game.sunLight.color.setHex(0xfff5e6);
             game.ambientLight.color.setHex(0xffffff);
-            const e = (typeof LABIRINTO_ENTRANCE !== 'undefined') ? LABIRINTO_ENTRANCE : { x: 80, z: 30 };
+            const e = VALE_GATE;
             if (game.world && game.player) {
                 const h = game.world.getTerrainHeight(e.x + 3, e.z + 3);
                 game.player.position.set(e.x + 3, h, e.z + 3);
