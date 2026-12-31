@@ -20,6 +20,7 @@
     <script src="mapa4.js"></script>
     <script src="labirinto.js"></script>
     <script src="rei_demonio.js"></script>
+    <script src="reino_demoniaco.js"></script>
     <script src="dragao.js"></script>
     <script src="arvores.js"></script>
     <script src="casas.js"></script>
@@ -2473,7 +2474,7 @@ class GameEngine {
             );
             if (res && res.hit) hit = true;
         }
-        if (this.reiDemonio && this.mapId === 6) {
+        if (this.reiDemonio && (this.mapId === 6 || this.mapId === 7)) {
             const res = this.reiDemonio.checkPlayerAttack(
                 this.player.position, this.player.rotationY, this.player.attackRange
             );
@@ -2846,7 +2847,7 @@ class GameEngine {
             this.checkMapTransition();
             this.orbitCam.update(this.player.isSprinting);
             if (this.enemyManager) this.enemyManager.update(dt);
-            if (this.reiDemonio && this.mapId === 6) this.reiDemonio.update(dt);
+            if (this.reiDemonio && (this.mapId === 6 || this.mapId === 7)) this.reiDemonio.update(dt);
             if (this.golemManager) this.golemManager.update(dt, this);
             if (this.banditManager) this.banditManager.update(dt);
             if (this.npcManager) {
@@ -2892,6 +2893,7 @@ class GameEngine {
         if (DragonCave.atmosphere(this)) return;
         // Labirinto dos Monstros (labirinto.js) tem penumbra própria
         if (Labirinto.atmosphere(this)) return;
+        if (ReinoDemoniaco.atmosphere(this)) return;
         // Sempre dia: trava o ciclo no meio do dia e desativa a noite
         if (this.alwaysDay) {
             this.dayTime = 0.35; // ~8:24 AM — sol alto
@@ -3059,7 +3061,7 @@ class GameEngine {
             }
         }
         // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
-        if (!found && (this.mapId === 2 || this.mapId === 6) && this.world && typeof this.world.getDungeonInteract === 'function') {
+        if (!found && (this.mapId === 2 || this.mapId === 6 || this.mapId === 7) && this.world && typeof this.world.getDungeonInteract === 'function') {
             const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
             if (di) {
                 document.getElementById('interaction-text').textContent = di.label;
@@ -4365,7 +4367,7 @@ class GameEngine {
         }
 
         // Calabouço do covil: alçapão, escada e reféns (Vale Selvagem)
-        if ((this.mapId === 2 || this.mapId === 6) && this.world && typeof this.world.getDungeonInteract === 'function') {
+        if ((this.mapId === 2 || this.mapId === 6 || this.mapId === 7) && this.world && typeof this.world.getDungeonInteract === 'function') {
             const di = this.world.getDungeonInteract(pp.x, pp.y, pp.z);
             if (di) {
                 di.run(this);

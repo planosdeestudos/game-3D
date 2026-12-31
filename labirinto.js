@@ -134,6 +134,30 @@
         return group;
     }
 
+    /** Arco de pedra com disco vermelho pulsante: portal para o Reino Demoníaco. */
+    function makeGatePortal(scene, x, z) {
+        const g = new THREE.Group();
+        g.position.set(x, 0, z);
+        const stone = new THREE.MeshStandardMaterial({ color: 0x1a0c0c, roughness: 0.9 });
+        for (const sx of [-1.7, 1.7]) {
+            const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.6, 10), stone);
+            p.position.set(sx, 2.3, 0);
+            p.castShadow = true;
+            g.add(p);
+        }
+        const top = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 0.8), stone);
+        top.position.set(0, 4.75, 0);
+        g.add(top);
+        const swirl = new THREE.Mesh(
+            new THREE.CircleGeometry(1.5, 32),
+            new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        swirl.position.set(0, 2.3, 0);
+        g.add(swirl);
+        scene.add(g);
+        return { group: g, swirl };
+    }
+
     class WorldLabirinto {
         constructor(scene) {
             this.scene = scene;
@@ -304,6 +328,19 @@
                 run: (g) => Labirinto.leave(g)
             });
 
+            // Portal para o Reino Demoníaco, na sala do fundo (onde ficava o chefe)
+            const bs = this.bossSpot;
+            const gate = makeGatePortal(this.scene, bs.x, bs.z);
+            this._groups.push(gate.group);
+            this._realmSwirl = gate.swirl;
+            this.colliders.push({ x: bs.x - 1.7, z: bs.z, halfW: 0.6, halfD: 0.6, type: 'lab_gate' });
+            this.colliders.push({ x: bs.x + 1.7, z: bs.z, halfW: 0.6, halfD: 0.6, type: 'lab_gate' });
+            this._dungeonPts.push({
+                kind: 'realm', x: bs.x, z: bs.z + 2.4, y: 0, radius: 2.6,
+                label: 'Atravessar o Portal Demoníaco',
+                run: (g) => ReinoDemoniaco.enter(g)
+            });
+
             this._built = true;
         }
 
@@ -388,21 +425,6 @@
                         }
                     });
                     await game.enemyManager.spawn(() => {});
-                }
-
-                // Chefe final: Rei Demônio na sala do fundo (rei_demonio.js)
-                if (typeof ReiDemonioManager !== 'undefined') {
-                    game.reiDemonio = new ReiDemonioManager(game.scene, world, game.player, {
-                        onPlayerHit: () => {
-                            const o = document.getElementById('damage-overlay');
-                            if (o) {
-                                o.style.opacity = '1';
-                                setTimeout(() => o.style.opacity = '0', 200);
-                            }
-                            if (game.player.hp <= 0) game.triggerPlayerDeath();
-                        }
-                    });
-                    await game.reiDemonio.spawn(world.bossSpot.x, world.bossSpot.z);
                 }
 
                 game.scene.fog = new THREE.FogExp2(0x1c2a22, 0.02);
