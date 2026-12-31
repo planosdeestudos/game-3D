@@ -166,6 +166,7 @@
 
             await progress(38, 'Erguendo muralha das bordas...');
             await this._buildPerimeterWalls();
+            this._buildRealmGate();
 
             await progress(52, 'Plantando vegetação...');
             if (typeof TreeSystem !== 'undefined') {
@@ -1740,6 +1741,67 @@
         // =====================================================================
         // DISPOSE
         // =====================================================================
+        /** Portão para o Reino Demoníaco, encostado na face interna da muralha (lado oeste, entre os portões). */
+        _buildRealmGate() {
+            const R = this.cfg.wallRadius, T = this.cfg.wallThickness;
+            const r = R - T * 0.55 - 2.2;
+            // Ângulo livre de construções na muralha oeste (entre os portões)
+            const ang = 3.34;
+            const cx = Math.cos(ang) * r, cz = Math.sin(ang) * r;
+            // Tangente à muralha (direção dos pilares)
+            const tx = -Math.sin(ang), tz = Math.cos(ang);
+            const y = this.getTerrainHeight(cx, cz);
+            const stone = new THREE.MeshStandardMaterial({ color: 0x2a1c1a, roughness: 0.9, metalness: 0.1 });
+            const dark = new THREE.MeshStandardMaterial({ color: 0x140a0a, roughness: 1, metalness: 0 });
+            const glow = new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+            const group = new THREE.Group();
+            group.position.set(cx, y, cz);
+            // Gira o arco: o vão fica voltado para o centro da vila (direção radial)
+            group.rotation.y = Math.PI / 2 - ang;
+            for (const sx of [-1.7, 1.7]) {
+                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.6, 12), stone);
+                p.position.set(sx, 2.3, 0);
+                p.castShadow = true;
+                group.add(p);
+                this.colliders.push({ x: cx + tx * sx, z: cz + tz * sx, halfW: 0.6, halfD: 0.6, type: 'realm_gate' });
+            }
+            const top = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 0.8), dark);
+            top.position.set(0, 4.75, 0);
+            top.castShadow = true;
+            group.add(top);
+            const swirl = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), glow);
+            swirl.position.set(0, 2.3, 0.05);
+            group.add(swirl);
+            const flame = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32), glow);
+            flame.rotation.x = -Math.PI / 2;
+            flame.position.set(0, 0.06, 1.2);
+            group.add(flame);
+            this.scene.add(group);
+            this._groups.push(group);
+
+            // Ponto de interação do lado de dentro da vila
+            const spot = { x: Math.cos(ang) * (r - 2.4), z: Math.sin(ang) * (r - 2.4) };
+            this._realmGateSpot = spot;
+            if (!this._dungeonPts) this._dungeonPts = [];
+            this._dungeonPts.push({
+                kind: 'realm_gate', x: spot.x, z: spot.z, y, radius: 2.6,
+                label: 'Entrar no Reino Demoníaco',
+                run: (gm) => ReinoDemoniaco.enter(gm)
+            });
+        }
+
+        /** Ponto de interação mais próximo (portão do Reino na muralha). */
+        getDungeonInteract(px, py, pz) {
+            let best = null, bd = Infinity;
+            for (const pt of (this._dungeonPts || [])) {
+                if (Math.abs(py - pt.y) > 3) continue;
+                const dx = px - pt.x, dz = pz - pt.z;
+                const d2 = dx * dx + dz * dz;
+                if (d2 < pt.radius * pt.radius && d2 < bd) { bd = d2; best = pt; }
+            }
+            return best ? { label: best.label, run: best.run } : null;
+        }
+
         dispose() {
             const disposeMesh = (obj) => {
                 if (!obj) return;

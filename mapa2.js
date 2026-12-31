@@ -262,7 +262,6 @@
             await progress(45, 'Erguendo esconderijo dos ladrões...');
             this._buildBanditHideout();
             this._buildLabyrinthEntrance();
-            this._buildRealmGate();
 
             await progress(50, 'Plantando floresta densa...');
             if (typeof TreeSystem !== 'undefined') {
@@ -272,7 +271,7 @@
                     minDistFromCenter: 18,
                     avoidWallInner: (this.cfg.wallRadius || 110) - 8,
                     avoidWallOuter: (this.cfg.wallRadius || 110) + 10,
-                    avoidZones: [this._hideoutZone, this._dungeonZone, this._labyZone, this._realmZone].filter(Boolean)
+                    avoidZones: [this._hideoutZone, this._dungeonZone, this._labyZone].filter(Boolean)
                 });
                 await this._trees.build(progress);
                 if (Array.isArray(this._trees.colliders)) {
@@ -1673,45 +1672,6 @@
                 kind: 'labyrinth', x, z: z + 1.2, y, radius: 2.4,
                 label: 'Entrar no Labirinto dos Monstros',
                 run: (g) => Labirinto.enter(g)
-            });
-        }
-
-        /** Portão direto para o Reino Demoníaco (mapa 7), na Vale Selvagem. */
-        _buildRealmGate() {
-            const g = (typeof REINO_VALE_GATE !== 'undefined') ? REINO_VALE_GATE : { x: 60, z: 0 };
-            const x = g.x, z = g.z;
-            const y = this.getTerrainHeight(x, z);
-            const stone = new THREE.MeshStandardMaterial({ color: 0x2a1c1a, roughness: 0.9, metalness: 0.1 });
-            const dark = new THREE.MeshStandardMaterial({ color: 0x140a0a, roughness: 1, metalness: 0 });
-            const glow = new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
-            const group = new THREE.Group();
-            group.position.set(x, y, z);
-            for (const sx of [-1.7, 1.7]) {
-                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.6, 12), stone);
-                p.position.set(sx, 2.3, 0);
-                p.castShadow = true;
-                group.add(p);
-                this.colliders.push({ x: x + sx, z, halfW: 0.6, halfD: 0.6, type: 'realm_gate' });
-            }
-            const top = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 0.8), dark);
-            top.position.set(0, 4.75, 0);
-            top.castShadow = true;
-            group.add(top);
-            const swirl = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), glow);
-            swirl.position.set(0, 2.3, 0.05);
-            group.add(swirl);
-            // Chama no chão, marcando o ponto de entrada
-            const flame = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32), glow);
-            flame.rotation.x = -Math.PI / 2;
-            flame.position.set(0, 0.06, 1.2);
-            group.add(flame);
-            this.scene.add(group);
-            this._realmGroup = group;
-            this._realmZone = { x, z, r: 6 };
-            this._dungeonPts.push({
-                kind: 'realm_gate', x, z: z + 1.2, y, radius: 2.6,
-                label: 'Entrar no Reino Demoníaco',
-                run: (gm) => ReinoDemoniaco.enter(gm)
             });
         }
 
