@@ -70,8 +70,8 @@ class Player {
         this.rollSpeed = 6.8;     // deslocamento durante o rolamento (m/s)
         this.rollCooldown = 0;
         this.rollDir = { x: 0, z: 1 };
-        /** Invencibilidade persistente (não toma dano enquanto ligada) */
-        this.invincible = false;
+        /** Invencibilidade persistente (não toma dano enquanto ligada). Padrão: ligada. */
+        this.invincible = true;
 
         this.animTime = 0;
         this._tmpDir = new THREE.Vector3();

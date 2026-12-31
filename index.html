@@ -720,33 +720,33 @@
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300">Sombras</span>
-                        <input type="checkbox" id="setting-shadows" checked class="w-5 h-5 accent-amber-500">
+                        <input type="checkbox" id="setting-shadows" class="w-5 h-5 accent-amber-500">
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300">Resolução</span>
                         <select id="setting-resolution" class="bg-slate-900 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-200">
                             <option value="0.1">0.1x Ultra Leve</option>
-                            <option value="0.7">0.7x Leve</option>
+                            <option value="0.7" selected>0.7x Leve</option>
                             <option value="0.85">0.85x</option>
-                            <option value="1.0" selected>1.0x</option>
+                            <option value="1.0">1.0x</option>
                             <option value="1.25">1.25x</option>
                         </select>
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300">Som</span>
-                        <input type="checkbox" id="setting-sound" checked class="w-5 h-5 accent-amber-500">
+                        <input type="checkbox" id="setting-sound" class="w-5 h-5 accent-amber-500">
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300">Música</span>
-                        <input type="checkbox" id="setting-music" checked class="w-5 h-5 accent-amber-500">
+                        <input type="checkbox" id="setting-music" class="w-5 h-5 accent-amber-500">
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300">Invencível <span class="text-slate-500 text-[10px]">(G)</span></span>
-                        <input type="checkbox" id="setting-invincible" class="w-5 h-5 accent-amber-500">
+                        <input type="checkbox" id="setting-invincible" checked class="w-5 h-5 accent-amber-500">
                     </div>
                     <div class="flex items-center justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
                         <span class="text-slate-300"><i class="fa-solid fa-sun text-amber-400 mr-1"></i> Sempre dia</span>
-                        <input type="checkbox" id="setting-always-day" class="w-5 h-5 accent-amber-500">
+                        <input type="checkbox" id="setting-always-day" checked class="w-5 h-5 accent-amber-500">
                     </div>
                     <p class="text-[11px] text-slate-500 text-center">Alterações são aplicadas ao confirmar (evita travamento).</p>
                 </div>
@@ -843,9 +843,9 @@
 class SoundEngine {
     constructor() {
         this.ctx = null;
-        this.muted = false; // mute apenas de efeitos (SFX)
-        this._musicWanted = true; // preferência do usuário para música
-        this._musicEnabled = true;
+        this.muted = true; // padrão: som desligado (efeitos)
+        this._musicWanted = false; // padrão: música desligada
+        this._musicEnabled = false;
         this._musicOn = false;
         this._lastFoot = 0;
         this._unlocked = false;
@@ -1783,10 +1783,11 @@ class GameEngine {
         this.isPaused = false;
         this.gameStarted = false;
         this.dayTime = 0.28;
-        this.alwaysDay = false;
+        // Padrão: sempre dia ligado. Só fica desligado se o jogador tiver salvo '0'.
+        this.alwaysDay = true;
         try {
             const ad = localStorage.getItem('wilds_always_day');
-            if (ad === '1') this.alwaysDay = true;
+            if (ad === '0') this.alwaysDay = false;
         } catch (_) {}
         this.inventory = [
             { name: 'Espada de Ferro', type: 'weapon', icon: 'fa-khanda', count: 1, desc: 'Lâmina básica e resistente. Dano 22.', weaponId: 'sword_iron' },
@@ -2109,6 +2110,9 @@ class GameEngine {
         if (typeof Utils !== 'undefined' && typeof CONFIG !== 'undefined') {
             Utils.applyPreset(this.renderer, this.scene, this.sunLight, CONFIG.performance.defaultPreset);
         }
+        // Padrões de desempenho: sombras desligadas e resolução 0.7x (leve)
+        this.toggleShadows(false);
+        this.setResolutionScale(0.7);
 
         await upd(100, 'Pronto!');
         setTimeout(() => {
