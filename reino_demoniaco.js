@@ -122,6 +122,235 @@
         return { group: g, swirl };
     }
 
+    // ---------------- Ruído e texturas realistas (tileáveis) ----------------
+    function hash2(x, y) {
+        let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    }
+    function hash3(x, y, z) {
+        return hash2(Math.imul(x | 0, 73856093) ^ Math.imul(y | 0, 19349663), (z | 0) * 83492791 + 1013904223);
+    }
+    function vnoise(x, y, P) {
+        const xi = Math.floor(x), yi = Math.floor(y);
+        const xf = x - xi, yf = y - yi;
+        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+        const x0 = ((xi % P) + P) % P, y0 = ((yi % P) + P) % P;
+        const x1 = (x0 + 1) % P, y1 = (y0 + 1) % P;
+        const a = hash2(x0, y0), b = hash2(x1, y0), c = hash2(x0, y1), d = hash2(x1, y1);
+        return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+    function fbm(x, y, P, oct) {
+        let s = 0, amp = 0.5, f = 1, norm = 0;
+        for (let i = 0; i < oct; i++) {
+            s += vnoise(x * f, y * f, P * f) * amp;
+            norm += amp; amp *= 0.5; f *= 2;
+        }
+        return s / norm;
+    }
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+    /** Gera textura por pixel a partir de fn(u,v) -> [r,g,b] (0..255). */
+    function makeImgTex(size, fn, repeat) {
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const g = c.getContext('2d');
+        const img = g.createImageData(size, size);
+        const d = img.data;
+        for (let j = 0; j < size; j++) {
+            for (let i = 0; i < size; i++) {
+                const col = fn(i / size, j / size);
+                const k = (j * size + i) * 4;
+                d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = 255;
+            }
+        }
+        g.putImageData(img, 0, 0);
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        if (repeat) t.repeat.set(repeat[0], repeat[1]);
+        t.anisotropy = 4;
+        return t;
+    }
+
+    /** Basalto com rachaduras incandescentes (chão e muralhas). */
+    const basaltFn = (u, v) => {
+        const base = 0.07 + fbm(u * 8, v * 8, 8, 5) * 0.2 + fbm(u * 40, v * 40, 40, 3) * 0.07;
+        const crack = Math.abs(fbm(u * 6 + 3.1, v * 6 + 1.7, 6, 5) - 0.5);
+        const vein = clamp01(1 - crack / 0.012);
+        const glow = vein * (0.45 + 0.4 * fbm(u * 24, v * 24, 24, 2));
+        return [255 * clamp01(base * 0.95 + glow * 0.8), 255 * clamp01(base * 0.7 + glow * 0.22), 255 * clamp01(base * 0.6)];
+    };
+
+    /** Pedra de castelo: blocos irregulares com argamassa escura. */
+    const stoneFn = (u, v) => {
+        const bu = u * 6, bv = v * 8;
+        const row = Math.floor(bv), off = (row % 2) * 0.5;
+        const col = Math.floor(bu + off);
+        const fu = (bu + off) - col, fv = bv - row;
+        const mortar = (fu < 0.05 || fv < 0.07) ? 0.35 : 1;
+        const n = fbm(u * 20, v * 20, 20, 4);
+        const l = (0.2 + n * 0.3 + hash2(col, row) * 0.12) * mortar;
+        return [255 * l * 1.0, 255 * l * 0.92, 255 * l * 0.9];
+    };
+
+    /** Janelas acesas (mapa de emissão). */
+    const windowFn = (u, v) => {
+        const cu = Math.floor(u * 6), cv = Math.floor(v * 12);
+        const fu = (u * 6) % 1, fv = (v * 12) % 1;
+        const lit = hash2(cu + 3, cv + 7) > 0.5 && fu > 0.25 && fu < 0.75 && fv > 0.3 && fv < 0.7;
+        return lit ? [255, 110, 30] : [0, 0, 0];
+    };
+
+    /** Lava: veios brilhantes sobre crosta escura (animada por offset). */
+    const lavaFn = (u, v) => {
+        const n = fbm(u * 6, v * 6, 6, 5);
+        const crack = Math.abs(n - 0.5);
+        const hot = clamp01(1 - crack / 0.09);
+        const r = 120 + 135 * hot, g = 20 + 150 * hot * hot, b = 10 + 40 * hot * hot * hot;
+        return [r, g, b];
+    };
+
+    /** Céu: vermelho-escuro no alto, brasa no horizonte. */
+    const skyFn = (u, v) => {
+        const t = v;
+        const top = [6, 2, 10], mid = [60, 12, 14], hor = [255, 90, 30];
+        let c;
+        if (t < 0.5) {
+            const k = t / 0.5;
+            c = [top[0] + (mid[0] - top[0]) * k, top[1] + (mid[1] - top[1]) * k, top[2] + (mid[2] - top[2]) * k];
+        } else {
+            const k = clamp01((t - 0.5) / 0.2);
+            c = [mid[0] + (hor[0] - mid[0]) * k, mid[1] + (hor[1] - mid[1]) * k, mid[2] + (hor[2] - mid[2]) * k];
+        }
+        const cl = fbm(u * 10, t * 6, 10, 4);
+        const streak = clamp01((cl - 0.5) * 2) * 0.35;
+        return [c[0] + 60 * streak, c[1] + 10 * streak, c[2] + 6 * streak];
+    };
+
+    /** Montanha/rocha irregular: icosaedro com deslocamento determinístico por posição. */
+    function makeRockyGeo(detail) {
+        const g = new THREE.IcosahedronGeometry(1, detail);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+            const key = [Math.round(x * 1000), Math.round(y * 1000), Math.round(z * 1000)];
+            const n1 = hash3(key[0], key[1], key[2]);
+            const n2 = vnoise(x * 2.2 + 5, z * 2.2 + y * 2.2, 8);
+            const ridge = Math.abs(n2 - 0.5) * 0.6;
+            const d = 0.8 + n1 * 0.3 + ridge;
+            let ny = y * d;
+            if (ny < 0) ny *= 0.15;          // base achatada
+            p.setXYZ(i, x * d, ny, z * d);
+        }
+        g.computeVertexNormals();
+        return g;
+    }
+
+    /** Wyvern demoníaco: corpo, cabeça com chifres, cauda e asas que batem. */
+    function makeWyvern(skinMat, eyeMat, membraneMat) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), skinMat);
+        body.scale.set(0.9, 0.8, 2.2);
+        body.castShadow = true;
+        g.add(body);
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 1.8, 8), skinMat);
+        neck.position.set(0, 0.6, 2.4); neck.rotation.x = -0.8;
+        g.add(neck);
+        const head = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.6, 8), skinMat);
+        head.rotation.x = Math.PI / 2; head.position.set(0, 1.1, 3.6);
+        g.add(head);
+        for (const sx of [-0.25, 0.25]) {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), eyeMat);
+            eye.position.set(sx, 1.25, 3.4);
+            g.add(eye);
+            const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.7, 6), skinMat);
+            horn.position.set(sx * 1.2, 1.5, 2.9); horn.rotation.z = sx * -0.6;
+            g.add(horn);
+        }
+        for (let i = 0; i < 4; i++) {
+            const r = 0.45 - i * 0.09;
+            const seg = new THREE.Mesh(new THREE.ConeGeometry(r, 1.1, 8), skinMat);
+            seg.rotation.x = -Math.PI / 2;
+            seg.position.set(0, -0.1 - i * 0.12, -2.4 - i * 0.95);
+            g.add(seg);
+        }
+        const wingShape = new THREE.Shape();
+        wingShape.moveTo(0, 0.4); wingShape.lineTo(4.6, 1.1); wingShape.lineTo(4.0, -0.4);
+        wingShape.lineTo(2.4, -0.2); wingShape.lineTo(1.6, -1.3); wingShape.lineTo(0, -0.3);
+        wingShape.closePath();
+        const wingGeo = new THREE.ShapeGeometry(wingShape);
+        const wings = [];
+        for (const side of [-1, 1]) {
+            const pivot = new THREE.Group();
+            pivot.position.set(side * 0.7, 0.5, 0.4);
+            if (side < 0) pivot.scale.x = -1;
+            const w = new THREE.Mesh(wingGeo, membraneMat);
+            w.material.side = THREE.DoubleSide;
+            pivot.add(w);
+            g.add(pivot);
+            wings.push(pivot);
+        }
+        return { group: g, wings };
+    }
+
+    /** Torre demoníaca: corpo de pedra com janelas acesas e coroa de espinhos. */
+    function makeDemonTower(stoneMat, windowMat, roofMat, w, d, h) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stoneMat);
+        body.position.y = h / 2;
+        body.castShadow = true;
+        body.receiveShadow = true;
+        g.add(body);
+        const lit = new THREE.Mesh(new THREE.BoxGeometry(w * 1.001, h * 0.98, d * 1.001), windowMat);
+        lit.position.y = h / 2;
+        g.add(lit);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.7, h * 0.35, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = h + h * 0.17;
+        roof.castShadow = true;
+        g.add(roof);
+        for (let i = 0; i < 4; i++) {
+            const sx = (i % 2 === 0 ? -1 : 1) * w * 0.4, sz = (i < 2 ? -1 : 1) * d * 0.4;
+            const sp = new THREE.Mesh(new THREE.ConeGeometry(0.18, 2.2, 6), roofMat);
+            sp.position.set(sx, h + 1.1, sz);
+            g.add(sp);
+        }
+        return g;
+    }
+
+    /** Árvore morta e carbonizada. */
+    function makeDeadTree(mat) {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 7, 7), mat);
+        trunk.position.y = 3.5; trunk.castShadow = true;
+        g.add(trunk);
+        for (let i = 0; i < 5; i++) {
+            const a = rnd() * Math.PI * 2;
+            const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 3 + rnd() * 2, 5), mat);
+            b.position.set(Math.cos(a) * 0.8, 4.5 + rnd() * 2.5, Math.sin(a) * 0.8);
+            b.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+            g.add(b);
+        }
+        return g;
+    }
+
+    /** Pilar de caveira: haste de ossos com crânio e olhos em brasa. */
+    function makeSkullSpike(boneMat, eyeMat) {
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 5, 8), boneMat);
+        pole.position.y = 2.5; pole.castShadow = true;
+        g.add(pole);
+        const skull = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), boneMat);
+        skull.scale.set(1, 1.1, 1.1); skull.position.y = 5.4;
+        g.add(skull);
+        for (const sx of [-0.22, 0.22]) {
+            const e = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), eyeMat);
+            e.position.set(sx, 5.5, 0.5);
+            g.add(e);
+        }
+        return g;
+    }
+
     class WorldReinoDemoniaco {
         constructor(scene) {
             this.scene = scene;
@@ -161,20 +390,305 @@
             return { x, z };
         }
 
-        update() {}
+        /** Atualização visual por frame (lava, chamas, voo dos monstros). */
+        update(t = 0) {
+            if (this._lavaTex) this._lavaTex.offset.set(t * 0.02, t * 0.035);
+            if (this._flames) {
+                for (let i = 0; i < this._flames.length; i++) {
+                    const f = this._flames[i];
+                    const k = 1 + 0.18 * Math.sin(t * 9 + f.phase) + 0.1 * Math.sin(t * 17 + f.phase * 2);
+                    f.sprite.scale.set(3.2 * k, 4.2 * k, 1);
+                }
+            }
+            if (this._flyers) {
+                for (const f of this._flyers) {
+                    const a = f.a0 + f.sign * f.w * t;
+                    const x = Math.cos(a) * f.R, z = Math.sin(a) * f.R;
+                    const y = f.h + Math.sin(t * 0.8 + f.phase) * 1.6;
+                    f.group.position.set(x, y, z);
+                    // Aponta o corpo na direção do voo (tangente à órbita)
+                    const dx = -Math.sin(a) * f.sign, dz = Math.cos(a) * f.sign;
+                    f.group.rotation.y = Math.atan2(dx, dz);
+                    f.group.rotation.z = Math.sin(t * 0.8 + f.phase) * 0.06;
+                    const flap = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin(t * 6 + f.phase));
+                    f.wings[0].rotation.z = -flap;
+                    f.wings[1].rotation.z = flap;
+                }
+            }
+        }
 
-        async build() {
-            // Chão de basalto
-            const groundTex = makeTex(256, drawBasalt, [30, 30]);
+        /** Cenário de fundo: céu, montanhas, vulcão, cavernas, castelo e monstros voando. */
+        _buildDetails() {
+            const S = this.scene;
+            const addG = (o) => { S.add(o); this._groups.push(o); return o; };
+
+            // Céu em cúpula (sem névoa) e lua vermelha
+            const skyTex = makeImgTex(256, skyFn, null);
+            const sky = new THREE.Mesh(
+                new THREE.SphereGeometry(265, 32, 16),
+                new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+            );
+            addG(sky);
+            const moonC = document.createElement('canvas');
+            moonC.width = moonC.height = 128;
+            const mg = moonC.getContext('2d');
+            const mgr = mg.createRadialGradient(64, 64, 0, 64, 64, 64);
+            mgr.addColorStop(0, 'rgba(255,200,160,1)');
+            mgr.addColorStop(0.35, 'rgba(255,90,40,0.8)');
+            mgr.addColorStop(1, 'rgba(255,40,10,0)');
+            mg.fillStyle = mgr; mg.fillRect(0, 0, 128, 128);
+            const moon = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: new THREE.CanvasTexture(moonC), transparent: true, depthWrite: false,
+                blending: THREE.AdditiveBlending, fog: false
+            }));
+            moon.position.set(-120, 120, -200);
+            moon.scale.set(90, 90, 1);
+            addG(moon);
+
+            // Materiais compartilhados
+            const basaltMountainTex = makeImgTex(256, basaltFn, [3, 3]);
+            const stoneTex = makeImgTex(256, stoneFn, [2, 2]);
+            const windowTex = makeImgTex(256, windowFn, [1, 1]);
+            this._lavaTex = makeImgTex(256, lavaFn, [2, 2]);
+            const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.92, metalness: 0.04 });
+            const litStoneMat = new THREE.MeshStandardMaterial({
+                map: stoneTex, emissiveMap: windowTex, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.92
+            });
+            const roofMat = new THREE.MeshStandardMaterial({ color: 0x3a0c10, roughness: 0.7, metalness: 0.25 });
+            const bannerMat = new THREE.MeshStandardMaterial({ color: 0x8a0f14, roughness: 0.95, side: THREE.DoubleSide });
+            const mountainMat = new THREE.MeshStandardMaterial({ map: basaltMountainTex, color: 0x8a5a4c, roughness: 1, flatShading: true });
+            const boneMat = new THREE.MeshStandardMaterial({ color: 0xd8cbb0, roughness: 0.8 });
+            const charMat = new THREE.MeshStandardMaterial({ color: 0x1a1010, roughness: 1 });
+            const ironMat = new THREE.MeshStandardMaterial({ color: 0x2c2c32, roughness: 0.5, metalness: 0.7 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffa040 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0x4a1a1a, roughness: 0.55, metalness: 0.1, emissive: 0x200404 });
+            const membraneMat = new THREE.MeshStandardMaterial({ color: 0x3a0a0e, roughness: 0.8, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+            const lavaMat = new THREE.MeshBasicMaterial({ map: this._lavaTex });
+            const torchC = document.createElement('canvas');
+            torchC.width = torchC.height = 64;
+            const tg = torchC.getContext('2d');
+            const tgr = tg.createRadialGradient(32, 32, 0, 32, 32, 32);
+            tgr.addColorStop(0, 'rgba(255,150,60,1)');
+            tgr.addColorStop(1, 'rgba(255,60,20,0)');
+            tg.fillStyle = tgr; tg.fillRect(0, 0, 64, 64);
+            const flameMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(torchC), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+
+            // Chão: basalto rachado (maior que a arena, para o horizonte)
+            const groundTex = makeImgTex(256, basaltFn, [40, 40]);
             const ground = new THREE.Mesh(
-                new THREE.PlaneGeometry(ARENA_R * 2.6, ARENA_R * 2.6),
+                new THREE.PlaneGeometry(480, 480),
                 new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96, metalness: 0.02 })
             );
             ground.rotation.x = -Math.PI / 2;
             ground.receiveShadow = true;
-            this.scene.add(ground);
-            this._meshes.push(ground);
+            addG(ground);
 
+            // Montanhas vulcânicas em anel (fora da arena); o setor do castelo fica livre
+            const castleAng = -Math.PI / 2;
+            const normA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+            const mountains = [];
+            for (let i = 0; i < 16; i++) {
+                const a = (i / 16) * Math.PI * 2 + rnd() * 0.2;
+                if (Math.abs(normA(a - castleAng)) < 0.42) continue;
+                mountains.push({ a, d: 200 + rnd() * 30, base: 38 + rnd() * 30, h: 60 + rnd() * 70 });
+            }
+            for (const m of mountains) {
+                const mesh = new THREE.Mesh(makeRockyGeo(3), mountainMat);
+                mesh.scale.set(m.base, m.h, m.base);
+                mesh.position.set(Math.cos(m.a) * m.d, 0, Math.sin(m.a) * m.d);
+                mesh.castShadow = true;
+                addG(mesh);
+            }
+
+            // Vulcão com cratera incandescente (ao fundo, à esquerda)
+            const vA = Math.PI * 0.62, vD = 235, vB = 95, vH = 165;
+            const volcano = new THREE.Mesh(makeRockyGeo(3), mountainMat);
+            volcano.scale.set(vB, vH, vB);
+            volcano.position.set(Math.cos(vA) * vD, 0, Math.sin(vA) * vD);
+            addG(volcano);
+            const crater = new THREE.Mesh(new THREE.CircleGeometry(vB * 0.14, 24), lavaMat);
+            crater.rotation.x = -Math.PI / 2;
+            crater.position.set(Math.cos(vA) * vD, vH * 0.9, Math.sin(vA) * vD);
+            addG(crater);
+
+            // Cavernas nas encostas voltadas para a arena
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x2a1614, roughness: 1 });
+            for (const m of mountains.slice(0, 4)) {
+                const ox = Math.cos(m.a), oz = Math.sin(m.a);
+                const cave = new THREE.Group();
+                cave.position.set(ox * (m.d - m.base * 0.95), 3.5, oz * (m.d - m.base * 0.95));
+                cave.rotation.y = Math.atan2(-ox, -oz);
+                const rim = new THREE.Mesh(new THREE.TorusGeometry(4.2, 1.5, 8, 18), rockMat);
+                rim.scale.set(1, 1.1, 0.7);
+                rim.castShadow = true;
+                cave.add(rim);
+                const mouth = new THREE.Mesh(new THREE.CircleGeometry(3.4, 20), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+                mouth.position.z = 0.2;
+                cave.add(mouth);
+                const ember = new THREE.Sprite(flameMat);
+                ember.scale.set(4, 4, 1);
+                ember.position.set(0, -0.6, 1.2);
+                cave.add(ember);
+                addG(cave);
+            }
+
+            // Castelo abandonado do Rei ao norte, atrás do trono
+            const CZ = -135, CX = 0;
+            const castle = new THREE.Group();
+            const keep = new THREE.Mesh(new THREE.BoxGeometry(36, 34, 36), litStoneMat);
+            keep.position.set(CX, 17, CZ);
+            keep.castShadow = true;
+            castle.add(keep);
+            const keepRoof = new THREE.Mesh(new THREE.ConeGeometry(28, 16, 4), roofMat);
+            keepRoof.rotation.y = Math.PI / 4;
+            keepRoof.position.set(CX, 42, CZ);
+            keepRoof.castShadow = true;
+            castle.add(keepRoof);
+            for (const [tx, tz] of [[-19, -19], [19, -19], [-19, 19], [19, 19]]) {
+                const tw = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6, 48, 16), litStoneMat);
+                tw.position.set(CX + tx, 24, CZ + tz);
+                tw.castShadow = true;
+                castle.add(tw);
+                const tr = new THREE.Mesh(new THREE.ConeGeometry(7, 12, 12), roofMat);
+                tr.position.set(CX + tx, 54, CZ + tz);
+                castle.add(tr);
+            }
+            const wallSpecs = [
+                [120, 14, 3, 0, 7, CZ + 60],   // sul (voltado para a arena)
+                [120, 14, 3, 0, 7, CZ - 60],   // norte
+                [3, 14, 120, 60, 7, CZ],       // leste
+                [3, 14, 120, -60, 7, CZ]       // oeste
+            ];
+            for (const [w, h, d, x, y, z] of wallSpecs) {
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stoneMat);
+                wall.position.set(CX + x, y, z);
+                wall.castShadow = true;
+                wall.receiveShadow = true;
+                castle.add(wall);
+            }
+            // Ameias em instanciamento (um draw call)
+            const merlonCount = 4 * 30;
+            const merlons = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2.4, 3.2), stoneMat, merlonCount);
+            const mm = new THREE.Matrix4();
+            let mi = 0;
+            for (let i = 0; i < 30; i++) {
+                const off = -58 + i * 4;
+                mm.makeTranslation(CX + off, 15.2, CZ + 60); merlons.setMatrixAt(mi++, mm);
+                mm.makeTranslation(CX + off, 15.2, CZ - 60); merlons.setMatrixAt(mi++, mm);
+                mm.makeTranslation(CX + 60, 15.2, CZ + off); merlons.setMatrixAt(mi++, mm);
+                mm.makeTranslation(CX - 60, 15.2, CZ + off); merlons.setMatrixAt(mi++, mm);
+            }
+            castle.add(merlons);
+            // Portão escuro na muralha sul, com brasa dentro
+            const gateDoor = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ color: 0x050205 }));
+            gateDoor.position.set(CX, 4.5, CZ + 61.55);
+            castle.add(gateDoor);
+            // Bandeiras vermelhas
+            for (const [bx, by, bz, ry] of [[-10, 26, CZ + 18.2, 0], [10, 26, CZ + 18.2, 0], [0, 26, CZ + 18.2, 0], [18.2, 26, CZ, Math.PI / 2], [-18.2, 26, CZ, -Math.PI / 2]]) {
+                const b = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 10), bannerMat);
+                b.position.set(CX + bx, by, bz);
+                b.rotation.y = ry;
+                castle.add(b);
+            }
+            addG(castle);
+            const gateTorch = new THREE.Sprite(flameMat);
+            gateTorch.scale.set(7, 7, 1);
+            gateTorch.position.set(CX, 6, CZ + 60.5);
+            addG(gateTorch);
+            this._flames = this._flames || [];
+            this._flames.push({ sprite: gateTorch, phase: 1.3 });
+
+            // Prédios demoníacos dentro da arena (colisão AABB)
+            const towerSpots = [];
+            for (let tries = 0; tries < 200 && towerSpots.length < 8; tries++) {
+                const a = rnd() * Math.PI * 2, d = 36 + rnd() * 16;
+                const x = Math.cos(a) * d, z = Math.sin(a) * d;
+                if (Math.abs(x) < 9 && z > 8) continue;           // corredor da chegada
+                if (Math.hypot(x - THRONE.x, z - THRONE.z) < 14) continue;
+                if (towerSpots.some(p => Math.hypot(p.x - x, p.z - z) < 14)) continue;
+                towerSpots.push({ x, z });
+            }
+            for (const p of towerSpots) {
+                const w = 5 + rnd() * 3, d = 5 + rnd() * 3, h = 14 + rnd() * 14;
+                const t = makeDemonTower(stoneMat, litStoneMat, roofMat, w, d, h);
+                t.position.set(p.x, 0, p.z);
+                addG(t);
+                this.colliders.push({ x: p.x, z: p.z, halfW: w / 2 + 0.3, halfD: d / 2 + 0.3, type: 'realm_building' });
+            }
+
+            // Árvores mortas carbonizadas
+            for (let i = 0, placed = 0; i < 60 && placed < 14; i++) {
+                const a = rnd() * Math.PI * 2, d = 18 + rnd() * 36;
+                const x = Math.cos(a) * d, z = Math.sin(a) * d;
+                if (Math.abs(x) < 9 && z > 8) continue;
+                if (Math.hypot(x - THRONE.x, z - THRONE.z) < 10) continue;
+                if (towerSpots.some(p => Math.abs(p.x - x) < 7 && Math.abs(p.z - z) < 7)) continue;
+                const tree = makeDeadTree(charMat);
+                tree.position.set(x, 0, z);
+                tree.rotation.y = rnd() * Math.PI * 2;
+                addG(tree);
+                this.colliders.push({ x, z, radius: 0.8, type: 'realm_tree' });
+                placed++;
+            }
+
+            // Braseiros ao longo do caminho
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + 0.2;
+                const x = Math.cos(a) * 30, z = Math.sin(a) * 30;
+                if (Math.abs(x) < 9 && z > 8) continue;
+                const br = new THREE.Group();
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 3.2, 8), ironMat);
+                pole.position.y = 1.6;
+                br.add(pole);
+                const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.5, 0.9, 12), ironMat);
+                bowl.position.y = 3.4;
+                br.add(bowl);
+                br.position.set(x, 0, z);
+                addG(br);
+                const fl = new THREE.Sprite(flameMat);
+                fl.position.set(x, 5.2, z);
+                addG(fl);
+                this._flames.push({ sprite: fl, phase: i * 1.7 });
+                this.colliders.push({ x, z, radius: 0.9, type: 'realm_brazier' });
+            }
+
+            // Pilares de caveiras em volta do trono (lado da arena, não o do Rei)
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2;
+                const x = THRONE.x + Math.cos(a) * 9, z = THRONE.z + Math.sin(a) * 9;
+                if (z > -1) continue;
+                addG(makeSkullSpike(boneMat, eyeMat)).position.set(x, 0, z);
+                this.colliders.push({ x, z, radius: 0.5, type: 'realm_skull' });
+            }
+
+            // Ossos espalhados pelo chão
+            for (let i = 0; i < 40; i++) {
+                const a = rnd() * Math.PI * 2, d = 12 + rnd() * 44;
+                const x = Math.cos(a) * d, z = Math.sin(a) * d;
+                const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.2 + rnd(), 5), boneMat);
+                bone.rotation.set(Math.PI / 2, rnd() * Math.PI, 0);
+                bone.position.set(x, 0.12, z);
+                addG(bone);
+            }
+
+            // Monstros voando em órbita sobre a arena
+            this._flyers = [];
+            for (let i = 0; i < 7; i++) {
+                const { group, wings } = makeWyvern(skinMat, eyeMat, membraneMat);
+                const s = 0.9 + rnd() * 0.5;
+                group.scale.set(s, s, s);
+                addG(group);
+                this._flyers.push({
+                    group, wings, a0: rnd() * Math.PI * 2, R: 26 + rnd() * 30,
+                    h: 18 + rnd() * 10, w: 0.12 + rnd() * 0.12,
+                    sign: rnd() < 0.5 ? -1 : 1, phase: rnd() * 6
+                });
+            }
+        }
+
+
+        async build() {
+            this._buildDetails();
             // Parede da arena: cilindro escuro sem tampa + colisores em anel
             const wallTex = makeTex(256, drawObsidian, [12, 1]);
             const wall = new THREE.Mesh(
@@ -191,7 +705,7 @@
             }
 
             // Poças de lava (decoração brilhante, fora do caminho principal)
-            const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
+            const lavaMat = new THREE.MeshBasicMaterial({ map: this._lavaTex, color: 0xffffff });
             const rimMat = new THREE.MeshStandardMaterial({ color: 0x2a0d08, roughness: 0.8 });
             let placed = 0;
             for (let tries = 0; tries < 200 && placed < 9; tries++) {
@@ -415,7 +929,7 @@
                     await game.reiDemonio.spawn(world.throneSpot.x, world.throneSpot.z);
                 }
 
-                game.scene.fog = new THREE.FogExp2(0x2a0808, 0.011);
+                game.scene.fog = new THREE.FogExp2(0x3a1010, 0.0042);
                 game.scene.background = new THREE.Color(0x1a0505);
 
                 game.showToast('Reino Demoníaco — o Rei Demônio governa daqui.', 'red');

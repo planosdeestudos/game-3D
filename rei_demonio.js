@@ -45,6 +45,7 @@
     const _v = { x: 0, z: 0 };
     // Inclinação da espada em repouso (positivo = ponta para a frente)
     const SWORD_REST = 0.6;
+    const SWORD_LEAN = 0.2;          // inclinação lateral: a ponta vai para dentro do corpo, não para fora
 
     // ---------------------------------------------------------------------
     // MODELO
@@ -301,10 +302,11 @@
         const sword = new THREE.Group();
         sword.position.set(0, -2.15, 0.1);
         sword.rotation.x = SWORD_REST;   // lâmina inclinada para a frente, na altura do peito
+        sword.rotation.z = SWORD_LEAN;
         armR.add(sword);
         add(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 12), mat.dark, 0, -0.05, 0, sword);             // punho
         add(new THREE.SphereGeometry(0.11, 12, 10), mat.armor, 0, -0.42, 0, sword);                      // pomo
-        tube([[-0.75, 0.12, 0], [-0.35, 0.22, 0], [0, 0.17, 0], [0.35, 0.22, 0], [0.75, 0.12, 0]], 0.07, mat.trim, sword); // guarda
+        tube([[-0.75, 0.12, 0], [-0.35, 0.22, 0], [0, 0.17, 0], [0.35, 0.22, 0], [0.75, 0.12, 0]], 0.07, mat.trim, sword); // guarda (no plano da lâmina)
         const bladeShape = new THREE.Shape();
         bladeShape.moveTo(-0.15, 0); bladeShape.lineTo(0.15, 0);
         bladeShape.lineTo(0.13, 2.7); bladeShape.lineTo(0.0, 3.3); bladeShape.lineTo(-0.13, 2.7);
