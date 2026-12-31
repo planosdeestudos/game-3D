@@ -40,6 +40,9 @@
         // Terceiro portão (oeste) → Caverna do Dragão (mapa4)
         gate3Width: 18,
         gate3Angle: -Math.PI / 2,
+        // Quarto portão (oeste) → Reino Demoníaco (mesma construção dos outros)
+        realmGateWidth: 14,
+        realmGateAngle: Math.PI / 2 - 3.34, // convenção da muralha: x=sin(a)*R, z=cos(a)*R (≈ oeste, sem construções)
         bound: 145
     };
 
@@ -527,6 +530,10 @@
             const gw3 = Math.max(0, gate3Width || 0);
             const gate3HalfAngle = gw3 > 0.5 ? (gw3 * 0.5) / R : 0;
             this.cfg.gate3HalfAngle = gate3HalfAngle;
+            const gw4 = Math.max(0, this.cfg.realmGateWidth || 0);
+            const gate4HalfAngle = gw4 > 0.5 ? (gw4 * 0.5) / R : 0;
+            const gate4Angle = this.cfg.realmGateAngle;
+            this.cfg.gate4HalfAngle = gate4HalfAngle;
             this.cfg.wallInnerR = R - T * 0.55;
             this.cfg.wallOuterR = R + T * 0.55;
 
@@ -594,6 +601,7 @@
                     if (Math.abs(da2) < gate2HalfAngle) return 2;
                 }
                 if (gate3HalfAngle > 0.001 && Math.abs(normAngle(amid - gate3Angle)) < gate3HalfAngle) return 3;
+                if (gate4HalfAngle > 0.001 && Math.abs(normAngle(amid - gate4Angle)) < gate4HalfAngle) return 4;
                 return 0;
             };
 
@@ -867,6 +875,16 @@
                 torchEmissive: 0xff3300,
                 labelText: 'CAVERNA DO DRAGÃO',
                 labelColor: '#ff8a50'
+            });
+
+            // Portão oeste → Reino Demoníaco (mesmo modelo dos outros, tons avermelhados)
+            buildGate(gate4Angle, gate4HalfAngle, gw4, {
+                trimMat: castleTrimMat,
+                woodMat: castleWoodMat,
+                torchColor: 0xff2a2a,
+                torchEmissive: 0xaa0000,
+                labelText: 'REINO DEMONÍACO',
+                labelColor: '#f87171'
             });
 
             this.scene.add(wallGroup);
@@ -1742,50 +1760,18 @@
         // DISPOSE
         // =====================================================================
         /** Portão para o Reino Demoníaco, encostado na face interna da muralha (lado oeste, entre os portões). */
+        /** Portão do Reino Demoníaco: a construção fica em _buildPerimeterWalls (buildGate);
+         *  aqui só registramos o ponto de interação dentro da vila. */
         _buildRealmGate() {
-            const R = this.cfg.wallRadius, T = this.cfg.wallThickness;
-            const r = R - T * 0.55 - 2.2;
-            // Ângulo livre de construções na muralha oeste (entre os portões)
-            const ang = 3.34;
-            const cx = Math.cos(ang) * r, cz = Math.sin(ang) * r;
-            // Tangente à muralha (direção dos pilares)
-            const tx = -Math.sin(ang), tz = Math.cos(ang);
-            const y = this.getTerrainHeight(cx, cz);
-            const stone = new THREE.MeshStandardMaterial({ color: 0x2a1c1a, roughness: 0.9, metalness: 0.1 });
-            const dark = new THREE.MeshStandardMaterial({ color: 0x140a0a, roughness: 1, metalness: 0 });
-            const glow = new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
-            const group = new THREE.Group();
-            group.position.set(cx, y, cz);
-            // Gira o arco: o vão fica voltado para o centro da vila (direção radial)
-            group.rotation.y = Math.PI / 2 - ang;
-            for (const sx of [-1.7, 1.7]) {
-                const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 4.6, 12), stone);
-                p.position.set(sx, 2.3, 0);
-                p.castShadow = true;
-                group.add(p);
-                this.colliders.push({ x: cx + tx * sx, z: cz + tz * sx, halfW: 0.6, halfD: 0.6, type: 'realm_gate' });
-            }
-            const top = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.7, 0.8), dark);
-            top.position.set(0, 4.75, 0);
-            top.castShadow = true;
-            group.add(top);
-            const swirl = new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), glow);
-            swirl.position.set(0, 2.3, 0.05);
-            group.add(swirl);
-            const flame = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32), glow);
-            flame.rotation.x = -Math.PI / 2;
-            flame.position.set(0, 0.06, 1.2);
-            group.add(flame);
-            this.scene.add(group);
-            this._groups.push(group);
-
-            // Ponto de interação do lado de dentro da vila
-            const spot = { x: Math.cos(ang) * (r - 2.4), z: Math.sin(ang) * (r - 2.4) };
+            const R = this.cfg.wallRadius;
+            const ang = this.cfg.realmGateAngle;
+            const y = this.getTerrainHeight(Math.sin(ang) * R, Math.cos(ang) * R);
+            const spot = { x: Math.sin(ang) * (R - 4.5), z: Math.cos(ang) * (R - 4.5) };
             this._realmGateSpot = spot;
             if (!this._dungeonPts) this._dungeonPts = [];
             this._dungeonPts.push({
-                kind: 'realm_gate', x: spot.x, z: spot.z, y, radius: 2.6,
-                label: 'Entrar no Reino Demoníaco',
+                kind: "realm_gate", x: spot.x, z: spot.z, y, radius: 2.6,
+                label: "Entrar no Reino Demoníaco",
                 run: (gm) => ReinoDemoniaco.enter(gm)
             });
         }
