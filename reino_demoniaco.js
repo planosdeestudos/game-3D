@@ -393,6 +393,29 @@
         /** Atualização visual por frame (lava, chamas, voo dos monstros). */
         update(t = 0) {
             if (this._lavaTex) this._lavaTex.offset.set(t * 0.02, t * 0.035);
+            if (this._runeMat) this._runeMat.opacity = 0.6 + 0.3 * Math.sin(t * 1.3);
+            if (this._skyMat) {
+                const f = (t % 9) < 0.12 ? 1.8 : ((t % 9) < 0.3 ? 1.3 : 1);
+                this._skyMat.color.setRGB(f, f * 0.95, f * 0.95);
+            }
+            if (this._embPts) {
+                const arr = this._embPts.geometry.attributes.position.array;
+                for (let i = 0; i < this._embBase.length; i += 3) {
+                    const rise = ((this._embBase[i + 1] + t * (1.2 + (i % 7) * 0.15)) % 24);
+                    arr[i] = this._embBase[i] + Math.sin(t * 0.7 + i) * 0.8;
+                    arr[i + 1] = rise;
+                    arr[i + 2] = this._embBase[i + 2] + Math.cos(t * 0.6 + i) * 0.8;
+                }
+                this._embPts.geometry.attributes.position.needsUpdate = true;
+            }
+            if (this._smoke) {
+                for (const sm of this._smoke) {
+                    const k = (t * 0.06 + sm.phase) % 1;
+                    sm.sp.position.set(sm.x + Math.sin(k * 6) * 3, 150 + k * 60, sm.z);
+                    sm.sp.scale.setScalar(10 + k * 30);
+                    sm.sp.material.opacity = 0.5 * (1 - k);
+                }
+            }
             if (this._flames) {
                 for (let i = 0; i < this._flames.length; i++) {
                     const f = this._flames[i];
@@ -417,6 +440,261 @@
             }
         }
 
+        /** Segunda camada de detalhes: rios de lava com pontes, estátuas, obeliscos, runas, brasas, raios e enxame. */
+        _buildDetails2() {
+            const S = this.scene;
+            const addG = (o) => { S.add(o); this._groups.push(o); return o; };
+
+            const stoneTex = makeImgTex(256, stoneFn, [2, 2]);
+            const basaltTex = makeImgTex(256, basaltFn, [2, 2]);
+            const windowTex = makeImgTex(256, windowFn, [1, 1]);
+            const darkStone = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x9a8a88, roughness: 0.92 });
+            const basaltMat = new THREE.MeshStandardMaterial({ map: basaltTex, color: 0xa08078, roughness: 0.95, flatShading: true });
+            const litStone = new THREE.MeshStandardMaterial({ map: stoneTex, emissiveMap: windowTex, emissive: 0xffffff, emissiveIntensity: 1.1, roughness: 0.9 });
+            const bone = new THREE.MeshStandardMaterial({ color: 0xcfc2a6, roughness: 0.8 });
+            const iron = new THREE.MeshStandardMaterial({ color: 0x2c2c32, roughness: 0.5, metalness: 0.7 });
+            const lavaMat = new THREE.MeshBasicMaterial({ map: this._lavaTex });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffa040 });
+            const runeMat = (() => {
+                const c = document.createElement('canvas'); c.width = c.height = 256;
+                const g = c.getContext('2d');
+                g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
+                g.strokeStyle = '#ff7a2a'; g.lineWidth = 6; g.lineCap = 'round';
+                for (let i = 0; i < 36; i++) {
+                    const a = (i / 36) * Math.PI * 2;
+                    const r = 96 + (i % 3) * 8;
+                    g.beginPath();
+                    g.moveTo(128 + Math.cos(a) * 80, 128 + Math.sin(a) * 80);
+                    g.lineTo(128 + Math.cos(a + 0.12) * r, 128 + Math.sin(a + 0.12) * r);
+                    g.lineTo(128 + Math.cos(a + 0.25) * 80, 128 + Math.sin(a + 0.25) * 80);
+                    g.stroke();
+                }
+                g.strokeStyle = '#ff5a1a'; g.lineWidth = 3;
+                g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.stroke();
+                g.beginPath(); g.arc(128, 128, 70, 0, Math.PI * 2); g.stroke();
+                const t = new THREE.CanvasTexture(c);
+                return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+            })();
+            this._runeMat = runeMat;
+
+            // Rios de lava serpenteando pela arena (decorativos) com pontes de pedra
+            const riverArcs = [
+                { r: 32, a0: -2.9, a1: -1.9 },
+                { r: 32, a0: -1.0, a1: 0.9 },
+                { r: 44, a0: 2.5, a1: 3.4 }
+            ];
+            for (const arc of riverArcs) {
+                const pts = [];
+                for (let i = 0; i <= 14; i++) {
+                    const a = arc.a0 + (arc.a1 - arc.a0) * (i / 14);
+                    const r = arc.r + Math.sin(i * 1.3) * 1.8;
+                    pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+                }
+                const curve = new THREE.CatmullRomCurve3(pts);
+                const river = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 1.7, 8, false), lavaMat);
+                river.scale.set(1, 0.12, 1);
+                river.position.y = 0.05;
+                addG(river);
+                // Margem de basalto escuro ao redor
+                const rim = new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 2.3, 6, false), basaltMat);
+                rim.scale.set(1, 0.07, 1);
+                rim.position.y = 0.02;
+                addG(rim);
+            }
+            // Pontes de pedra cruzando os rios (para o jogador atravessar)
+            for (const [ang, r] of [[0.0, 32], [-2.4, 32]]) {
+                const br = new THREE.Group();
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.5, 9), darkStone);
+                deck.position.y = 0.45; deck.castShadow = true; deck.receiveShadow = true;
+                br.add(deck);
+                for (const sx of [-1.5, 1.5]) {
+                    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, 9), darkStone);
+                    rail.position.set(sx, 1.0, 0);
+                    br.add(rail);
+                    for (const sz of [-4.2, 4.2]) {
+                        const post = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.8, 6), darkStone);
+                        post.position.set(sx, 2.1, sz);
+                        br.add(post);
+                    }
+                }
+                br.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+                // Eixo longo da ponte radial (cruza o rio)
+                br.rotation.y = Math.atan2(Math.cos(ang), Math.sin(ang));
+                addG(br);
+            }
+
+            // Estátuas de demônios guardando o caminho até o trono
+            const statue = (x, z) => {
+                const g = new THREE.Group();
+                const ped = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 3), darkStone);
+                ped.position.y = 1.1; ped.castShadow = true; g.add(ped);
+                const torso = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.3, 4.2, 10), basaltMat);
+                torso.position.y = 4.3; torso.castShadow = true; g.add(torso);
+                const pauld = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), basaltMat);
+                pauld.position.set(0, 6.2, 0); pauld.scale.set(1.9, 0.6, 1); g.add(pauld);
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), basaltMat);
+                head.position.set(0, 7.2, 0); g.add(head);
+                for (const sx of [-1, 1]) {
+                    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.8, 6), bone);
+                    horn.position.set(sx * 0.55, 8.4, -0.1); horn.rotation.z = sx * -0.5; g.add(horn);
+                    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 5), eyeMat);
+                    eye.position.set(sx * 0.28, 7.3, 0.68); g.add(eye);
+                    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 3.2, 8), basaltMat);
+                    arm.position.set(sx * 1.3, 4.6, 0.2); arm.rotation.z = sx * 0.25; g.add(arm);
+                }
+                const sword = new THREE.Mesh(new THREE.BoxGeometry(0.25, 4.5, 0.08), iron);
+                sword.position.set(1.8, 3.4, 0.5); sword.rotation.z = -0.35; g.add(sword);
+                g.position.set(x, 0, z);
+                addG(g);
+                this.colliders.push({ x, z, radius: 1.6, type: 'realm_statue' });
+            };
+            statue(-9, 34); statue(9, 34); statue(-10, 20); statue(10, 20);
+
+            // Obeliscos com runas acesas em volta da arena
+            for (let i = 0; i < 6; i++) {
+                const a = (i / 6) * Math.PI * 2 + 0.5;
+                const x = Math.cos(a) * 50, z = Math.sin(a) * 50;
+                if (Math.abs(x) < 9 && z > 8) continue;
+                const ob = new THREE.Group();
+                const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.0, 18, 4), litStone);
+                shaft.position.y = 9; shaft.castShadow = true; ob.add(shaft);
+                const cap = new THREE.Mesh(new THREE.ConeGeometry(1.0, 2.6, 4), darkStone);
+                cap.position.y = 19.3; ob.add(cap);
+                const base = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 1.2, 8), darkStone);
+                base.position.y = 0.6; ob.add(base);
+                ob.position.set(x, 0, z);
+                addG(ob);
+                this.colliders.push({ x, z, radius: 1.3, type: 'realm_obelisk' });
+            }
+
+            // Círculo de runas no centro da arena (atrás do Rei)
+            const runeRing = new THREE.Mesh(new THREE.RingGeometry(9.5, 12, 80), runeMat);
+            runeRing.rotation.x = -Math.PI / 2;
+            runeRing.position.set(KING_HOME.x, 0.05, KING_HOME.z);
+            addG(runeRing);
+            this._runeRing = runeRing;
+
+            // Anel de espinhos no topo da muralha da arena
+            const spikeCount = 72;
+            const spikes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.4, 2.2, 5), darkStone, spikeCount);
+            const m4 = new THREE.Matrix4();
+            for (let i = 0; i < spikeCount; i++) {
+                const a = (i / spikeCount) * Math.PI * 2;
+                m4.makeTranslation(Math.cos(a) * (ARENA_R - 0.4), 17.1, Math.sin(a) * (ARENA_R - 0.4));
+                spikes.setMatrixAt(i, m4);
+            }
+            addG(spikes);
+
+            // Torres extras na muralha do castelo e na arena
+            const CZ = -135;
+            for (const [x, z] of [[0, CZ + 60], [0, CZ - 60], [60, CZ], [-60, CZ]]) {
+                const t = new THREE.Group();
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.6, 26, 12), litStone);
+                body.position.y = 13; body.castShadow = true; t.add(body);
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 9, 12), new THREE.MeshStandardMaterial({ color: 0x3a0c10, roughness: 0.7 }));
+                roof.position.y = 30.5; t.add(roof);
+                t.position.set(x, 0, z);
+                addG(t);
+            }
+
+            // Ruínas: arcos quebrados e colunas caídas
+            for (let i = 0; i < 10; i++) {
+                const a = rnd() * Math.PI * 2, d = 22 + rnd() * 30;
+                const x = Math.cos(a) * d, z = Math.sin(a) * d;
+                if (Math.abs(x) < 9 && z > 8) continue;
+                if (Math.hypot(x - THRONE.x, z - THRONE.z) < 9) continue;
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 5 + rnd() * 4, 9), darkStone);
+                col.position.set(x, 2.5, z);
+                col.castShadow = true;
+                addG(col);
+                this.colliders.push({ x, z, radius: 1.0, type: 'realm_ruin' });
+                const fallen = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 6, 9), darkStone);
+                fallen.rotation.z = Math.PI / 2;
+                fallen.rotation.y = rnd() * Math.PI;
+                fallen.position.set(x + 4, 0.9, z + 2);
+                addG(fallen);
+            }
+
+            // Formações de rocha (estalagmites) em grupos
+            for (let i = 0; i < 26; i++) {
+                const a = rnd() * Math.PI * 2, d = 14 + rnd() * 40;
+                const x = Math.cos(a) * d, z = Math.sin(a) * d;
+                if (Math.abs(x) < 9 && z > 8) continue;
+                if (Math.hypot(x - THRONE.x, z - THRONE.z) < 8) continue;
+                const h = 2 + rnd() * 4;
+                const sp = new THREE.Mesh(new THREE.ConeGeometry(0.8 + rnd() * 0.8, h, 6), basaltMat);
+                sp.position.set(x, h / 2, z);
+                sp.castShadow = true;
+                addG(sp);
+            }
+
+            // Brasas subindo (partículas leves)
+            const EMB = 420;
+            const embPos = new Float32Array(EMB * 3);
+            this._embBase = new Float32Array(EMB * 3);
+            for (let i = 0; i < EMB; i++) {
+                const a = rnd() * Math.PI * 2, d = rnd() * 52;
+                this._embBase[i * 3] = Math.cos(a) * d;
+                this._embBase[i * 3 + 1] = rnd() * 22;
+                this._embBase[i * 3 + 2] = Math.sin(a) * d;
+                embPos[i * 3] = this._embBase[i * 3];
+                embPos[i * 3 + 1] = this._embBase[i * 3 + 1];
+                embPos[i * 3 + 2] = this._embBase[i * 3 + 2];
+            }
+            const embGeo = new THREE.BufferGeometry();
+            embGeo.setAttribute('position', new THREE.BufferAttribute(embPos, 3));
+            this._embPts = new THREE.Points(embGeo, new THREE.PointsMaterial({
+                color: 0xff8a3a, size: 0.45, transparent: true, opacity: 0.9, depthWrite: false,
+                blending: THREE.AdditiveBlending, sizeAttenuation: true
+            }));
+            addG(this._embPts);
+
+            // Fumaça do vulcão (sprites que sobem e se dissipam)
+            const smokeC = document.createElement('canvas');
+            smokeC.width = smokeC.height = 64;
+            const sg = smokeC.getContext('2d');
+            const sgr = sg.createRadialGradient(32, 32, 0, 32, 32, 32);
+            sgr.addColorStop(0, 'rgba(60,40,40,0.8)');
+            sgr.addColorStop(1, 'rgba(30,15,15,0)');
+            sg.fillStyle = sgr; sg.fillRect(0, 0, 64, 64);
+            const smokeMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(smokeC), transparent: true, opacity: 0.5, depthWrite: false, fog: true });
+            const vA = Math.PI * 0.62, vD = 235;
+            this._smoke = [];
+            for (let i = 0; i < 12; i++) {
+                const sp = new THREE.Sprite(smokeMat);
+                S.add(sp);
+                this._groups.push(sp);
+                this._smoke.push({ sp, phase: i / 12, x: Math.cos(vA) * vD, z: Math.sin(vA) * vD });
+            }
+
+            // Enxame de morcegos demoníacos (wyverns pequenos) além dos monstros grandes
+            const skin = new THREE.MeshStandardMaterial({ color: 0x2a0c10, roughness: 0.6, emissive: 0x180202 });
+            const eyes = eyeMat;
+            const mem = new THREE.MeshStandardMaterial({ color: 0x2a0508, roughness: 0.85, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+            for (let i = 0; i < 14; i++) {
+                const { group, wings } = makeWyvern(skin, eyes, mem);
+                const s = 0.35 + rnd() * 0.25;
+                group.scale.set(s, s, s);
+                addG(group);
+                this._flyers.push({
+                    group, wings, a0: rnd() * Math.PI * 2, R: 14 + rnd() * 26,
+                    h: 24 + rnd() * 10, w: 0.25 + rnd() * 0.2,
+                    sign: rnd() < 0.5 ? -1 : 1, phase: rnd() * 6
+                });
+            }
+            // Wyverns maiores acima do castelo
+            for (let i = 0; i < 4; i++) {
+                const { group, wings } = makeWyvern(skin, eyes, mem);
+                group.scale.set(2.2, 2.2, 2.2);
+                addG(group);
+                this._flyers.push({
+                    group, wings, a0: rnd() * Math.PI * 2, R: 70 + rnd() * 30,
+                    h: 46 + rnd() * 14, w: 0.05 + rnd() * 0.04,
+                    sign: rnd() < 0.5 ? -1 : 1, phase: rnd() * 6
+                });
+            }
+        }
+
         /** Cenário de fundo: céu, montanhas, vulcão, cavernas, castelo e monstros voando. */
         _buildDetails() {
             const S = this.scene;
@@ -424,10 +702,8 @@
 
             // Céu em cúpula (sem névoa) e lua vermelha
             const skyTex = makeImgTex(256, skyFn, null);
-            const sky = new THREE.Mesh(
-                new THREE.SphereGeometry(265, 32, 16),
-                new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
-            );
+            this._skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
+            const sky = new THREE.Mesh(new THREE.SphereGeometry(265, 32, 16), this._skyMat);
             addG(sky);
             const moonC = document.createElement('canvas');
             moonC.width = moonC.height = 128;
@@ -689,6 +965,7 @@
 
         async build() {
             this._buildDetails();
+            this._buildDetails2();
             // Parede da arena: cilindro escuro sem tampa + colisores em anel
             const wallTex = makeTex(256, drawObsidian, [12, 1]);
             const wall = new THREE.Mesh(
