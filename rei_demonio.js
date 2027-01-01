@@ -299,22 +299,29 @@
         const armR = makeArm(1);
 
         // ----- Espada grande (mão direita) -----
-        const sword = new THREE.Group();
-        sword.position.set(0, -2.15, 0.1);
-        sword.rotation.x = SWORD_REST;   // lâmina inclinada para a frente, na altura do peito
-        sword.rotation.z = SWORD_LEAN;
-        armR.add(sword);
-        add(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 12), mat.dark, 0, -0.05, 0, sword);             // punho
-        add(new THREE.SphereGeometry(0.11, 12, 10), mat.armor, 0, -0.42, 0, sword);                      // pomo
-        tube([[-0.75, 0.12, 0], [-0.35, 0.22, 0], [0, 0.17, 0], [0.35, 0.22, 0], [0.75, 0.12, 0]], 0.07, mat.trim, sword); // guarda (no plano da lâmina)
-        const bladeShape = new THREE.Shape();
-        bladeShape.moveTo(-0.15, 0); bladeShape.lineTo(0.15, 0);
-        bladeShape.lineTo(0.13, 2.7); bladeShape.lineTo(0.0, 3.3); bladeShape.lineTo(-0.13, 2.7);
-        bladeShape.closePath();
-        const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 });
-        const blade = add(bladeGeo, mat.blade, 0, 0.2, -0.025, sword);
-        blade.castShadow = true;
-        add(new THREE.BoxGeometry(0.03, 2.8, 0.03), mat.edge, 0, 1.75, 0.06, sword);                   // sulco de fogo
+        // Machado de duas lâminas (cabo de madeira, cabeça de aço, pontas nas duas direções)
+        const weapon = new THREE.Group();
+        weapon.position.set(0, -2.15, 0.1);
+        weapon.rotation.x = SWORD_REST;   // machado inclinado para a frente, na altura do peito
+        weapon.rotation.z = SWORD_LEAN;
+        armR.add(weapon);
+        add(new THREE.CylinderGeometry(0.065, 0.075, 3.3, 10), mat.dark, 0, 1.05, 0, weapon);            // cabo
+        add(new THREE.SphereGeometry(0.12, 12, 10), mat.armor, 0, -0.6, 0, weapon);                     // pomo
+        add(new THREE.TorusGeometry(0.09, 0.025, 6, 12), mat.trim, 0, 0.1, 0, weapon).rotation.x = Math.PI / 2; // aro do punho
+        add(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10), mat.trim, 0, 2.25, 0, weapon);             // encaixe da cabeça
+        const axeShape = new THREE.Shape();
+        axeShape.moveTo(-0.18, -0.45);
+        axeShape.quadraticCurveTo(-1.3, -0.8, -1.2, 0.35);     // lâmina esquerda (gume curvo)
+        axeShape.quadraticCurveTo(-0.7, 0.05, -0.18, 0.45);
+        axeShape.lineTo(0.18, 0.45);
+        axeShape.quadraticCurveTo(0.7, 0.05, 1.2, 0.35);       // lâmina direita (gume curvo)
+        axeShape.quadraticCurveTo(1.3, -0.8, 0.18, -0.45);
+        axeShape.closePath();
+        const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
+        const axeHead = add(axeGeo, mat.blade, 0, 2.3, -0.04, weapon);
+        axeHead.castShadow = true;
+        add(new THREE.ConeGeometry(0.1, 0.7, 6), mat.blade, 0, 2.95, 0, weapon);                        // ponta superior
+        add(new THREE.BoxGeometry(0.05, 0.9, 0.04), mat.edge, 0, 2.3, 0.07, weapon);                    // brilho do gume
 
         // ----- Cabeça (pivô no pescoço) -----
         const head = new THREE.Group();
@@ -366,7 +373,7 @@
         hud.add(nameSprite);
 
         return {
-            root, legL, legR, torso, head, armL, armR, sword, cape, ring, hud, barBg, barFg,
+            root, legL, legR, torso, head, armL, armR, weapon, cape, ring, hud, barBg, barFg,
             eyeMat: mat.eye, edgeMat: mat.edge, trimMat: mat.trim, mats: mat
         };
     }
@@ -637,7 +644,7 @@
                 p.armL.rotation.x = -0.15 + Math.sin(t * 1.6) * 0.05;
                 p.armR.rotation.x = -0.25 + Math.sin(t * 1.6 + 1) * 0.05;
             }
-            p.sword.rotation.x = SWORD_REST;
+            p.weapon.rotation.x = SWORD_REST;
 
             if (a && a.type === 'melee') {
                 // Espada erguida (0–0,45 s) e golpe para baixo (0,45–0,75 s)
