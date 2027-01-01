@@ -524,7 +524,10 @@
         const nameMat = new THREE.SpriteMaterial({ map: nameTex, transparent: true });
         const nameLabel = new THREE.Sprite(nameMat);
         nameLabel.scale.set(1.6 * s, 0.3 * s, 1);
-        nameLabel.position.y = 2.85 * s;
+        // Nome acima do topo real do modelo (não dentro da cabeça)
+        group.updateMatrixWorld(true);
+        nameLabel.position.y = Math.max(2.85 * s, new THREE.Box3().setFromObject(group).max.y + 0.25 * s);
+        nameLabel.renderOrder = 10;
         group.add(nameLabel);
 
         if (typeof EnemyTex !== 'undefined' && EnemyTex.groundShadow) {

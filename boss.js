@@ -387,7 +387,10 @@
         const nameLabel = new THREE.Sprite(
             new THREE.SpriteMaterial({ map: texture, sizeAttenuation: false })
         );
-        nameLabel.position.y = (3.5) * s;
+        // Nome acima do topo real do modelo do chefe (não dentro da cabeça)
+        group.updateMatrixWorld(true);
+        nameLabel.position.y = Math.max(3.5 * s, new THREE.Box3().setFromObject(group).max.y + 0.3 * s);
+        nameLabel.renderOrder = 10;
         nameLabel.scale.set(1.5, 0.4, 1);
         group.add(nameLabel);
 

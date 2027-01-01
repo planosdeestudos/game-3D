@@ -638,8 +638,11 @@
             group.add(blob);
         }
 
+        // Altura real do modelo: barra e nome ficam sempre acima da cabeça (nunca dentro dela)
+        group.updateMatrixWorld(true);
+        const modelTopY = new THREE.Box3().setFromObject(group).max.y;
         // Barra de vida
-        const barY = (isShadow ? 3.0 : 2.85) * s;
+        const barY = Math.max((isShadow ? 3.0 : 2.85) * s, modelTopY + 0.22 * s);
         const barBg = new THREE.Mesh(
             new THREE.PlaneGeometry(1.2, 0.12),
             new THREE.MeshBasicMaterial({ color: 0x333333, side: THREE.DoubleSide })
@@ -658,6 +661,7 @@
         // Nome do monstro (label billboard)
         const nameLabel = createNameLabel(def.label || typeKey);
         nameLabel.position.y = barY + 0.18 * s;
+        if (nameLabel.material) nameLabel.renderOrder = 10;
         group.add(nameLabel);
 
         return {
