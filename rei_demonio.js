@@ -326,10 +326,10 @@
         armR.add(weapon);
         // Cabo de ferro negro com punho de couro e anéis
         lathe([[0.0, -0.75], [0.09, -0.7], [0.07, -0.5], [0.07, 0.3], [0.065, 1.4], [0.07, 2.0], [0.09, 2.15], [0.0, 2.2]], iron, 0, 0, 0, weapon);
-        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0.2, 0, weapon);
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, -0.27, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, 0.66, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.SphereGeometry(0.14, 14, 10), gold, 0, -0.8, 0, weapon);                           // pomo de ouro
+        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0, 0, weapon);   // punho centrado na mão
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, -0.48, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, 0.48, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.SphereGeometry(0.14, 14, 10), gold, 0, -0.62, 0, weapon);                           // pomo de ouro
         // Colar que liga o cabo à cabeça
         add(new THREE.CylinderGeometry(0.16, 0.2, 0.3, 14), gold, 0, 2.05, 0, weapon);
         // Cabeça esférica com flanges verticais
@@ -396,7 +396,7 @@
 
         // Barra de vida e nome (olham para a câmera)
         const hud = new THREE.Group();
-        hud.position.set(0, 5.5, 0);
+        hud.position.set(0, 7.4, 0);   // acima dos chifres e da maça
         root.add(hud);
         const barBg = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.24), new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.8, depthWrite: false }));
         const barFg = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.16), new THREE.MeshBasicMaterial({ color: 0xdc2626, depthWrite: false }));
@@ -404,6 +404,8 @@
         hud.add(barBg, barFg);
         const nameSprite = makeNameSprite(DEF.label);
         nameSprite.position.set(0, 0.5, 0);
+        nameSprite.material.depthTest = false;   // o nome nunca fica escondido dentro da cabeça
+        nameSprite.renderOrder = 10;
         hud.add(nameSprite);
 
         return {
