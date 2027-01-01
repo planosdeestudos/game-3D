@@ -299,29 +299,67 @@
         const armR = makeArm(1);
 
         // ----- Espada grande (mão direita) -----
-        // Machado de duas lâminas (cabo de madeira, cabeça de aço, pontas nas duas direções)
+        // Machado de batalha de duas lâminas — texturas realistas (madeira, couro, aço escovado)
+        const woodTex = makeTex(256, (g, s) => {
+            g.fillStyle = '#5a3a22'; g.fillRect(0, 0, s, s);
+            for (let i = 0; i < 260; i++) {
+                g.strokeStyle = `rgba(${Math.random() < 0.5 ? '30,16,8' : '150,100,60'},${0.08 + Math.random() * 0.2})`;
+                g.lineWidth = 0.5 + Math.random() * 1.6;
+                const x = Math.random() * s;
+                g.beginPath(); g.moveTo(x, 0);
+                g.bezierCurveTo(x + (Math.random() - 0.5) * 10, s * 0.3, x + (Math.random() - 0.5) * 10, s * 0.7, x + (Math.random() - 0.5) * 6, s);
+                g.stroke();
+            }
+        }, [1, 2]);
+        const leatherTex = makeTex(128, (g, s) => {
+            g.fillStyle = '#3b2616'; g.fillRect(0, 0, s, s);
+            g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3;
+            for (let i = -s; i < s * 2; i += 14) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
+            for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(120,80,40,${Math.random() * 0.15})`; g.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
+        }, [1, 3]);
+        const steelTex = makeTex(256, (g, s) => {
+            g.fillStyle = '#8a8f96'; g.fillRect(0, 0, s, s);
+            for (let i = 0; i < 500; i++) {
+                g.strokeStyle = `rgba(${Math.random() < 0.6 ? '255,255,255' : '40,42,48'},${0.05 + Math.random() * 0.12})`;
+                g.lineWidth = 0.5 + Math.random();
+                const y = Math.random() * s, x = Math.random() * s;
+                g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20 + Math.random() * 60, y + (Math.random() - 0.5) * 2); g.stroke();
+            }
+            for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(110,60,30,${0.12 + Math.random() * 0.2})`; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 2 + Math.random() * 6, 0, Math.PI * 2); g.fill(); }
+        }, [1, 1]);
+        const wood = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xb88a5a, roughness: 0.78, metalness: 0.0 });
+        const leather = new THREE.MeshStandardMaterial({ map: leatherTex, roughness: 0.7, metalness: 0.0 });
+        const steel = new THREE.MeshStandardMaterial({ map: steelTex, color: 0xd8dde4, roughness: 0.38, metalness: 0.55 });
+        const iron = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.5, metalness: 0.6 });
+
+        // Machado: cabo de madeira levemente curvo, punho de couro, encaixe de ferro e cabeça de aço
         const weapon = new THREE.Group();
         weapon.position.set(0, -2.15, 0.1);
         weapon.rotation.x = SWORD_REST;   // machado inclinado para a frente, na altura do peito
         weapon.rotation.z = SWORD_LEAN;
         armR.add(weapon);
-        add(new THREE.CylinderGeometry(0.065, 0.075, 3.3, 10), mat.dark, 0, 1.05, 0, weapon);            // cabo
-        add(new THREE.SphereGeometry(0.12, 12, 10), mat.armor, 0, -0.6, 0, weapon);                     // pomo
-        add(new THREE.TorusGeometry(0.09, 0.025, 6, 12), mat.trim, 0, 0.1, 0, weapon).rotation.x = Math.PI / 2; // aro do punho
-        add(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10), mat.trim, 0, 2.25, 0, weapon);             // encaixe da cabeça
+        lathe([[0.0, -0.75], [0.11, -0.7], [0.1, -0.55], [0.07, -0.3], [0.07, 0.3], [0.072, 0.9], [0.066, 1.6], [0.07, 2.2], [0.078, 2.5], [0.0, 2.55]], wood, 0, 0, 0, weapon); // cabo de madeira
+        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0.2, 0, weapon);            // punho de couro
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), iron, 0, -0.27, 0, weapon).rotation.x = Math.PI / 2; // anel do punho
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), iron, 0, 0.66, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.SphereGeometry(0.13, 14, 10), iron, 0, -0.78, 0, weapon);                         // contrapeso (pomo)
+        add(new THREE.CylinderGeometry(0.15, 0.13, 0.55, 14), iron, 0, 2.2, 0, weapon);                // encaixe da cabeça
+        for (const rx of [-0.1, 0.1]) add(new THREE.SphereGeometry(0.028, 8, 6), iron, rx, 2.2, 0.15, weapon); // rebites
         const axeShape = new THREE.Shape();
-        axeShape.moveTo(-0.18, -0.45);
-        axeShape.quadraticCurveTo(-1.3, -0.8, -1.2, 0.35);     // lâmina esquerda (gume curvo)
-        axeShape.quadraticCurveTo(-0.7, 0.05, -0.18, 0.45);
-        axeShape.lineTo(0.18, 0.45);
-        axeShape.quadraticCurveTo(0.7, 0.05, 1.2, 0.35);       // lâmina direita (gume curvo)
-        axeShape.quadraticCurveTo(1.3, -0.8, 0.18, -0.45);
+        axeShape.moveTo(-0.16, -0.5);
+        axeShape.quadraticCurveTo(-1.05, -0.95, -1.38, -0.05);  // gume inferior esquerdo (em meia-lua)
+        axeShape.quadraticCurveTo(-1.5, 0.45, -1.05, 0.5);      // ponta esquerda
+        axeShape.quadraticCurveTo(-0.6, 0.45, -0.16, 0.42);     // costas da lâmina esquerda
+        axeShape.lineTo(0.16, 0.42);
+        axeShape.quadraticCurveTo(0.6, 0.45, 1.05, 0.5);        // costas da lâmina direita
+        axeShape.quadraticCurveTo(1.5, 0.45, 1.38, -0.05);      // ponta direita
+        axeShape.quadraticCurveTo(1.05, -0.95, 0.16, -0.5);     // gume inferior direito
         axeShape.closePath();
-        const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
-        const axeHead = add(axeGeo, mat.blade, 0, 2.3, -0.04, weapon);
+        const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 3 });
+        const axeHead = add(axeGeo, steel, 0, 2.3, -0.035, weapon);
         axeHead.castShadow = true;
-        add(new THREE.ConeGeometry(0.1, 0.7, 6), mat.blade, 0, 2.95, 0, weapon);                        // ponta superior
-        add(new THREE.BoxGeometry(0.05, 0.9, 0.04), mat.edge, 0, 2.3, 0.07, weapon);                    // brilho do gume
+        add(new THREE.ConeGeometry(0.09, 0.75, 8), steel, 0, 2.95, 0, weapon);                           // ponta de estocada
+        add(new THREE.BoxGeometry(0.03, 0.05, 0.3), iron, 0, 2.3, 0.08, weapon);                         // cunha de fixação
 
         // ----- Cabeça (pivô no pescoço) -----
         const head = new THREE.Group();
