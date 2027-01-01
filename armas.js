@@ -318,6 +318,19 @@
             style: 'steel'
         },
         {
+            id: 'axe_medieval',
+            name: 'Machado Medieval',
+            desc: 'Lâmina de aço em meia-lua presa a um cabo de madeira enrolado em corda. Tipo: Machado · Dano 38 · Alcance médio · Médio.',
+            icon: 'fa-axe',
+            price: 120,
+            damage: 38,
+            range: 3.5,
+            attackDuration: 0.48,
+            rarity: 'uncommon',
+            category: 'axe',
+            style: 'medieval'
+        },
+        {
             id: 'axe_berserker',
             name: 'Machado do Berserker',
             desc: 'Fúria em forma de lâmina. Tipo: Machado · Dano 70 · Alcance médio · Lento.',
@@ -1033,6 +1046,9 @@
             case 'wood':
                 group = _buildAxeWoodcutter(def, c);
                 break;
+            case 'medieval':
+                group = _buildAxeMedieval(def, c);
+                break;
             case 'berserker':
                 group = _buildAxeBerserker(def, c);
                 break;
@@ -1059,6 +1075,74 @@
     }
 
     /** Machado padrão - base para todos os tipos */
+    // Machado medieval de lâmina única em meia-lua (modelo de referência: cabo longo de madeira
+    // enrolada em corda, cabeça de aço curva com gume externo e encaixe de ferro atrás)
+    function _buildAxeMedieval(def, c) {
+        const group = new THREE.Group();
+        const woodTex = (() => {
+            const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+            const g = cv.getContext('2d');
+            g.fillStyle = '#7a4e25'; g.fillRect(0, 0, 128, 128);
+            for (let i = 0; i < 120; i++) {
+                g.strokeStyle = `rgba(${Math.random() < 0.5 ? '40,22,10' : '190,140,80'},${0.1 + Math.random() * 0.2})`;
+                g.lineWidth = 0.6 + Math.random();
+                const x = Math.random() * 128;
+                g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (Math.random() - 0.5) * 8, 128); g.stroke();
+            }
+            const t = new THREE.CanvasTexture(cv);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3);
+            return t;
+        })();
+        const wood = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xc89a66, roughness: 0.8, metalness: 0 });
+        const cord = new THREE.MeshStandardMaterial({ color: 0x8a6a3a, roughness: 0.9, metalness: 0 });
+        const steel = new THREE.MeshStandardMaterial({ color: 0xc4c8cf, roughness: 0.32, metalness: 0.5 });
+        const iron = new THREE.MeshStandardMaterial({ color: 0x4a4d55, roughness: 0.5, metalness: 0.55 });
+
+        // Cabo de madeira levemente afinado, do pomo ao encaixe
+        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.07, 2.9, 14), wood);
+        haft.position.y = 0.0;
+        haft.castShadow = true;
+        group.add(haft);
+        // Enrolamento de corda no punho (como na referência)
+        for (let i = 0; i < 7; i++) {
+            const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.014, 5, 12), cord);
+            wrap.rotation.x = Math.PI / 2;
+            wrap.position.y = -0.55 + i * 0.13;
+            group.add(wrap);
+        }
+        // Pomo de ferro na base
+        const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), iron);
+        pommel.position.y = -1.48;
+        group.add(pommel);
+        // Encaixe (olhal) de ferro onde a lâmina é presa
+        const socket = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.5, 0.16), iron);
+        socket.position.set(0.07, 1.32, 0);
+        socket.castShadow = true;
+        group.add(socket);
+
+        // Lâmina em meia-lua, de um lado só (gume externo convexo, costas junto ao encaixe)
+        const bladeShape = new THREE.Shape();
+        bladeShape.moveTo(-0.02, 1.62);
+        bladeShape.quadraticCurveTo(-0.92, 1.78, -0.98, 1.16);   // gume externo (topo)
+        bladeShape.quadraticCurveTo(-0.92, 0.74, -0.34, 0.66);   // ponta inferior
+        bladeShape.quadraticCurveTo(-0.62, 1.02, -0.02, 1.08);   // costas côncavas até o encaixe
+        bladeShape.closePath();
+        const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 2 });
+        const blade = new THREE.Mesh(bladeGeo, steel);
+        blade.position.set(0, 0, -0.025);
+        blade.castShadow = true;
+        group.add(blade);
+        // Gume afiado: faixa mais clara na borda externa
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.6, 0.02), new THREE.MeshStandardMaterial({ color: 0xeef2f6, roughness: 0.2, metalness: 0.4 }));
+        edge.position.set(-0.93, 1.2, 0.05);
+        edge.rotation.z = 0.35;
+        group.add(edge);
+
+        // Centraliza o modelo no cabo (como os demais machados)
+        group.position.y = -0.1;
+        return group;
+    }
+
     function _buildAxeStandard(def, c) {
         const mats = _stdMats(c);
         const group = new THREE.Group();
