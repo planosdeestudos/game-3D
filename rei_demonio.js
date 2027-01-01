@@ -299,67 +299,63 @@
         const armR = makeArm(1);
 
         // ----- Espada grande (mão direita) -----
-        // Machado de batalha de duas lâminas — texturas realistas (madeira, couro, aço escovado)
-        const woodTex = makeTex(256, (g, s) => {
-            g.fillStyle = '#5a3a22'; g.fillRect(0, 0, s, s);
-            for (let i = 0; i < 260; i++) {
-                g.strokeStyle = `rgba(${Math.random() < 0.5 ? '30,16,8' : '150,100,60'},${0.08 + Math.random() * 0.2})`;
-                g.lineWidth = 0.5 + Math.random() * 1.6;
-                const x = Math.random() * s;
-                g.beginPath(); g.moveTo(x, 0);
-                g.bezierCurveTo(x + (Math.random() - 0.5) * 10, s * 0.3, x + (Math.random() - 0.5) * 10, s * 0.7, x + (Math.random() - 0.5) * 6, s);
-                g.stroke();
+        // Maça demoníaca de ouro: cabo de ferro com couro, cabeça de ouro antigo com flanges, espinhos e núcleo em brasa
+        const goldTex = makeTex(256, (g, s) => {
+            g.fillStyle = '#a8780e'; g.fillRect(0, 0, s, s);
+            for (let i = 0; i < 380; i++) {
+                g.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,236,150' : '70,40,5'},${0.05 + Math.random() * 0.14})`;
+                g.lineWidth = 0.6 + Math.random() * 1.4;
+                const x = Math.random() * s, y = Math.random() * s;
+                g.beginPath(); g.arc(x, y, 4 + Math.random() * 30, Math.random() * 3, Math.random() * 3 + 1.2); g.stroke();
             }
-        }, [1, 2]);
-        const leatherTex = makeTex(128, (g, s) => {
+            for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(120,10,0,${0.2 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 3, 0, Math.PI * 2); g.fill(); }
+        }, [1, 1]);
+        const leather = new THREE.MeshStandardMaterial({ map: makeTex(128, (g, s) => {
             g.fillStyle = '#3b2616'; g.fillRect(0, 0, s, s);
             g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3;
             for (let i = -s; i < s * 2; i += 14) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
-            for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(120,80,40,${Math.random() * 0.15})`; g.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
-        }, [1, 3]);
-        const steelTex = makeTex(256, (g, s) => {
-            g.fillStyle = '#8a8f96'; g.fillRect(0, 0, s, s);
-            for (let i = 0; i < 500; i++) {
-                g.strokeStyle = `rgba(${Math.random() < 0.6 ? '255,255,255' : '40,42,48'},${0.05 + Math.random() * 0.12})`;
-                g.lineWidth = 0.5 + Math.random();
-                const y = Math.random() * s, x = Math.random() * s;
-                g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20 + Math.random() * 60, y + (Math.random() - 0.5) * 2); g.stroke();
-            }
-            for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(110,60,30,${0.12 + Math.random() * 0.2})`; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 2 + Math.random() * 6, 0, Math.PI * 2); g.fill(); }
-        }, [1, 1]);
-        const wood = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xb88a5a, roughness: 0.78, metalness: 0.0 });
-        const leather = new THREE.MeshStandardMaterial({ map: leatherTex, roughness: 0.7, metalness: 0.0 });
-        const steel = new THREE.MeshStandardMaterial({ map: steelTex, color: 0xd8dde4, roughness: 0.38, metalness: 0.55 });
-        const iron = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.5, metalness: 0.6 });
+        }, [1, 3]), roughness: 0.7, metalness: 0.0 });
+        const gold = new THREE.MeshStandardMaterial({ map: goldTex, color: 0xffd27a, roughness: 0.3, metalness: 0.6, emissive: 0x2a0e00, emissiveIntensity: 0.6 });
+        const iron = new THREE.MeshStandardMaterial({ color: 0x2c2d33, roughness: 0.5, metalness: 0.6 });
+        const hellGlow = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
 
-        // Machado: cabo de madeira levemente curvo, punho de couro, encaixe de ferro e cabeça de aço
         const weapon = new THREE.Group();
         weapon.position.set(0, -2.15, 0.1);
-        weapon.rotation.x = SWORD_REST;   // machado inclinado para a frente, na altura do peito
+        weapon.rotation.x = SWORD_REST;   // maça inclinada para a frente, na altura do peito
         weapon.rotation.z = SWORD_LEAN;
         armR.add(weapon);
-        lathe([[0.0, -0.75], [0.11, -0.7], [0.1, -0.55], [0.07, -0.3], [0.07, 0.3], [0.072, 0.9], [0.066, 1.6], [0.07, 2.2], [0.078, 2.5], [0.0, 2.55]], wood, 0, 0, 0, weapon); // cabo de madeira
-        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0.2, 0, weapon);            // punho de couro
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), iron, 0, -0.27, 0, weapon).rotation.x = Math.PI / 2; // anel do punho
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), iron, 0, 0.66, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.SphereGeometry(0.13, 14, 10), iron, 0, -0.78, 0, weapon);                         // contrapeso (pomo)
-        add(new THREE.CylinderGeometry(0.15, 0.13, 0.55, 14), iron, 0, 2.2, 0, weapon);                // encaixe da cabeça
-        for (const rx of [-0.1, 0.1]) add(new THREE.SphereGeometry(0.028, 8, 6), iron, rx, 2.2, 0.15, weapon); // rebites
-        const axeShape = new THREE.Shape();
-        axeShape.moveTo(-0.16, -0.5);
-        axeShape.quadraticCurveTo(-1.05, -0.95, -1.38, -0.05);  // gume inferior esquerdo (em meia-lua)
-        axeShape.quadraticCurveTo(-1.5, 0.45, -1.05, 0.5);      // ponta esquerda
-        axeShape.quadraticCurveTo(-0.6, 0.45, -0.16, 0.42);     // costas da lâmina esquerda
-        axeShape.lineTo(0.16, 0.42);
-        axeShape.quadraticCurveTo(0.6, 0.45, 1.05, 0.5);        // costas da lâmina direita
-        axeShape.quadraticCurveTo(1.5, 0.45, 1.38, -0.05);      // ponta direita
-        axeShape.quadraticCurveTo(1.05, -0.95, 0.16, -0.5);     // gume inferior direito
-        axeShape.closePath();
-        const axeGeo = new THREE.ExtrudeGeometry(axeShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 3 });
-        const axeHead = add(axeGeo, steel, 0, 2.3, -0.035, weapon);
-        axeHead.castShadow = true;
-        add(new THREE.ConeGeometry(0.09, 0.75, 8), steel, 0, 2.95, 0, weapon);                           // ponta de estocada
-        add(new THREE.BoxGeometry(0.03, 0.05, 0.3), iron, 0, 2.3, 0.08, weapon);                         // cunha de fixação
+        // Cabo de ferro negro com punho de couro e anéis
+        lathe([[0.0, -0.75], [0.09, -0.7], [0.07, -0.5], [0.07, 0.3], [0.065, 1.4], [0.07, 2.0], [0.09, 2.15], [0.0, 2.2]], iron, 0, 0, 0, weapon);
+        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0.2, 0, weapon);
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, -0.27, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, 0.66, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.SphereGeometry(0.14, 14, 10), gold, 0, -0.8, 0, weapon);                           // pomo de ouro
+        // Colar que liga o cabo à cabeça
+        add(new THREE.CylinderGeometry(0.16, 0.2, 0.3, 14), gold, 0, 2.05, 0, weapon);
+        // Cabeça esférica com flanges verticais
+        const headY = 2.6;
+        add(new THREE.SphereGeometry(0.36, 20, 16), gold, 0, headY, 0, weapon);
+        for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2;
+            const fl = add(new THREE.BoxGeometry(0.07, 0.95, 0.16), gold, Math.cos(a) * 0.36, headY, Math.sin(a) * 0.36, weapon);
+            fl.rotation.y = -a;
+        }
+        // Espinhos de ouro saindo da cabeça
+        for (let i = 0; i < 9; i++) {
+            const phi = 0.35 + (i % 3) * 0.6, th = (i / 9) * Math.PI * 2 + (i % 2) * 0.3;
+            const d = new THREE.Vector3(Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th));
+            const spike = add(new THREE.ConeGeometry(0.06, 0.34, 6), gold, d.x * 0.5, headY + d.y * 0.5, d.z * 0.5, weapon);
+            spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+        }
+        // Rosto demoníaco: chifres e olhos em brasa na frente da cabeça
+        for (const sx of [-1, 1]) {
+            const horn = add(new THREE.ConeGeometry(0.07, 0.5, 8), gold, sx * 0.22, headY + 0.45, 0.05, weapon);
+            horn.rotation.z = sx * -0.6;
+            add(new THREE.SphereGeometry(0.05, 8, 6), hellGlow, sx * 0.13, headY + 0.08, 0.32, weapon);
+        }
+        // Anel de runas em brasa no equador e núcleo incandescente
+        add(new THREE.TorusGeometry(0.37, 0.02, 6, 32), hellGlow, 0, headY, 0, weapon).rotation.x = Math.PI / 2;
+        add(new THREE.SphereGeometry(0.1, 10, 8), hellGlow, 0, headY + 0.38, 0.05, weapon);
 
         // ----- Cabeça (pivô no pescoço) -----
         const head = new THREE.Group();
