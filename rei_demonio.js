@@ -625,6 +625,7 @@
             }
 
             if (!(a && a.type.startsWith('punch'))) p.torso.rotation.y *= 0.85;
+            if (!(a && a.type.startsWith('kick'))) p.torso.rotation.z *= 0.85;
             // Guarda natural: cotovelos levemente dobrados
             p.elbowL.rotation.x = -0.35;
             p.elbowR.rotation.x = -0.35;
@@ -635,31 +636,36 @@
                 p.torso.rotation.x *= 0.85;
             }
             if (a && (a.type === 'kickR' || a.type === 'kickL')) {
-                // Chute: perna recolhida pelo joelho, estendida para frente, e volta
+                // Chute: a perna de apoio fica firme, o corpo transfere o peso para ela,
+                // a perna de chute recolhe pelo joelho, estende e volta.
                 const R = a.type === 'kickR';
                 const sg = R ? 1 : -1;
-                const hip = R ? p.legR : p.legL, knee = R ? p.kneeR : p.kneeL;
-                // [tempo, quadril, joelho, tronco]
+                const kickHip = R ? p.legR : p.legL, kickKnee = R ? p.kneeR : p.kneeL;
+                const supHip = R ? p.legL : p.legR, supKnee = R ? p.kneeL : p.kneeR;
+                // [tempo, quadril chute, joelho chute, tronco inclinação frente, tronco lado (peso)]
                 const kf = [
-                    [0, 0, 0, 0],
-                    [0.1, -0.9, -1.5, -0.12],
-                    [0.22, -1.45, -0.05, -0.2],
-                    [0.36, -0.5, -0.6, -0.05],
-                    [0.5, 0, 0, 0]
+                    [0,    0,     0,     0,     0],
+                    [0.10, -0.95, -1.9,  -0.10, -0.16 * sg],   // recolhe: joelho sobe, peso no apoio
+                    [0.22, -1.35, -0.05,  0.14, -0.20 * sg],   // estende: golpe com o pé
+                    [0.36, -0.45, -1.1,   0.05, -0.08 * sg],   // recolhe o pé
+                    [0.50, 0,      0,     0,     0]          // volta à guarda
                 ];
                 let i = 0;
                 while (i < kf.length - 2 && a.t > kf[i + 1][0]) i++;
                 const u = ease((a.t - kf[i][0]) / (kf[i + 1][0] - kf[i][0]));
                 const lerp = (x, y) => x + (y - x) * u;
-                hip.rotation.x = lerp(kf[i][1], kf[i + 1][1]);
-                knee.rotation.x = lerp(kf[i][2], kf[i + 1][2]);
+                kickHip.rotation.x = lerp(kf[i][1], kf[i + 1][1]);
+                kickKnee.rotation.x = lerp(kf[i][2], kf[i + 1][2]);
                 p.torso.rotation.x = lerp(kf[i][3], kf[i + 1][3]);
+                p.torso.rotation.z = lerp(kf[i][4], kf[i + 1][4]);
+                // Perna de apoio: reta e firme no chão
+                supHip.rotation.x = 0;
+                supKnee.rotation.x = 0;
                 // Braços em guarda enquanto chuta
                 p.armL.rotation.x = -0.9;
                 p.armR.rotation.x = -0.9;
                 p.elbowL.rotation.x = -1.6;
                 p.elbowR.rotation.x = -1.6;
-                void sg;
             }
 
             if (a && (a.type === 'punchR' || a.type === 'punchL')) {
