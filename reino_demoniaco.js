@@ -1018,30 +1018,49 @@
                 }
             }
 
-            // Trono (base, assento e encosto) com colisão
-            const throneMat = new THREE.MeshStandardMaterial({ map: wallTex, color: 0x3a1c1a, roughness: 0.7, metalness: 0.2 });
+            // Trono de obsidiana negra com veios de lava, apoios de braço e encosto com espinhos dourados
             const thr = new THREE.Group();
             thr.position.set(THRONE.x, 0, THRONE.z);
-            const base = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 1.2, 24), throneMat);
-            base.position.y = 0.6;
-            base.castShadow = true;
-            thr.add(base);
-            const seat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 2.2), throneMat);
-            seat.position.set(0, 1.9, 0);
-            thr.add(seat);
-            const back = new THREE.Mesh(new THREE.BoxGeometry(3.0, 6.5, 0.7), throneMat);
-            back.position.set(0, 4.6, -1.0);
-            back.castShadow = true;
-            thr.add(back);
-            // Espinhos no encosto
-            for (const sx of [-1.2, 0, 1.2]) {
-                const spike = new THREE.Mesh(new THREE.ConeGeometry(0.22, 2.0, 8), throneMat);
-                spike.position.set(sx, 8.4 + (sx === 0 ? 0.6 : 0), -1.0);
-                thr.add(spike);
+            const obsTex = (() => {
+                const c = document.createElement('canvas'); c.width = c.height = 256;
+                const g = c.getContext('2d');
+                g.fillStyle = '#1b1118'; g.fillRect(0, 0, 256, 256);
+                for (let i = 0; i < 220; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${0.05 + Math.random() * 0.12})`; g.lineWidth = 0.6 + Math.random(); const y = Math.random() * 256; g.beginPath(); g.moveTo(0, y); g.lineTo(256, y + (Math.random() - 0.5) * 10); g.stroke(); }
+                g.strokeStyle = 'rgba(255,80,20,0.8)'; g.lineWidth = 1.6;
+                for (let i = 0; i < 9; i++) { let x = Math.random() * 256, y = Math.random() * 256; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
+                const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
+            })();
+            const obsidian = new THREE.MeshStandardMaterial({ map: obsTex, color: 0xffffff, roughness: 0.32, metalness: 0.25, emissive: 0x2a0406, emissiveIntensity: 0.7 });
+            const gold = new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.3, metalness: 0.9, emissive: 0x3a2200, emissiveIntensity: 0.3 });
+            const addT = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; thr.add(o); return o; };
+            // Degraus do estrado (topo em y = 1.2, onde o rei fica sentado)
+            addT(new THREE.CylinderGeometry(4.6, 4.9, 0.5, 32), obsidian, 0, 0.25, 0);
+            addT(new THREE.CylinderGeometry(3.9, 4.6, 0.7, 32), obsidian, 0, 0.85, 0);
+            addT(new THREE.TorusGeometry(3.95, 0.12, 8, 40).rotateX(Math.PI / 2), gold, 0, 1.2, 0);
+            // Assento (topo em y = 2.15)
+            addT(new THREE.BoxGeometry(3.4, 0.95, 2.3), obsidian, 0, 1.675, -0.05);
+            addT(new THREE.BoxGeometry(3.6, 0.12, 2.5), gold, 0, 2.15, -0.05);
+            // Apoios de braço (topo em y = 3.12), com punho dourado na ponta
+            for (const sx of [-1, 1]) {
+                addT(new THREE.BoxGeometry(0.8, 0.97, 2.0), obsidian, sx * 1.2, 2.635, 0.5);
+                addT(new THREE.BoxGeometry(0.9, 0.12, 2.1), gold, sx * 1.2, 3.12, 0.5);
+                addT(new THREE.SphereGeometry(0.22, 16, 12), gold, sx * 1.2, 3.25, 1.6);
+            }
+            // Encosto alto (y de 2.15 a 8.2) com moldura dourada
+            addT(new THREE.BoxGeometry(4.2, 6.05, 0.7), obsidian, 0, 5.175, -1.0);
+            for (const sx of [-1, 1]) addT(new THREE.BoxGeometry(0.2, 6.1, 0.85), gold, sx * 2.1, 5.2, -1.0);
+            addT(new THREE.BoxGeometry(4.6, 0.25, 0.9), gold, 0, 8.2, -1.0);
+            // Espinhos no topo do encosto (o central é o mais alto)
+            for (const sx of [-1.8, -0.9, 0, 0.9, 1.8]) {
+                const h = sx === 0 ? 3.2 : 1.8;
+                const sp = new THREE.Mesh(new THREE.ConeGeometry(0.24, h, 8), obsidian);
+                sp.position.set(sx, 8.2 + h / 2, -1.0);
+                sp.castShadow = true;
+                thr.add(sp);
             }
             this.scene.add(thr);
             this._groups.push(thr);
-            this.colliders.push({ x: THRONE.x, z: THRONE.z, radius: 3.4, type: 'realm_throne' });
+            this.colliders.push({ x: THRONE.x, z: THRONE.z, radius: 4.6, type: 'realm_throne' });
 
             // Arcos de chegada (sul) e luzes de tocha
             const gate = makePortalVisual(this.scene, SPAWN.x, SPAWN.z - 2.5, 0xff3b1f);

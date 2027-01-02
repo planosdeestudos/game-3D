@@ -61,9 +61,9 @@
     // Sentado no trono: quadril no assento, coxas para frente e canelas para baixo
     const SIT = P({
         col: [-0.05, 0, 0], peito: [0, 0, 0], pesc: [-0.05, 0, 0], cab: [-0.1, 0, 0], mand: [0.05, 0, 0],
-        omE: [-0.9, 0, -0.25], omD: [-0.9, 0, 0.25], coE: [-0.9, 0, 0], coD: [-0.9, 0, 0], maoE: [-0.2, 0, 0], maoD: [-0.2, 0, 0],
+        omE: [-0.9, 0, -0.25], omD: [-0.9, 0, 0.25], coE: [-0.67, 0, 0], coD: [-0.67, 0, 0], maoE: [0, 0, 0], maoD: [0, 0, 0],
         cxE: [-1.57, 0, -0.12], cxD: [-1.57, 0, 0.12], joE: [1.57, 0, 0], joD: [1.57, 0, 0], peE: [0, 0, 0], peD: [0, 0, 0],
-        y: [1.45], z: [0]
+        y: [1.28], z: [0]
     });
 
     // Golpes: [duração, pose alvo (null = segura a anterior), evento no fim do trecho]
