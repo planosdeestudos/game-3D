@@ -45,6 +45,7 @@
     const _v = { x: 0, z: 0 };
     // Inclinação da espada em repouso (positivo = ponta para a frente)
     const SWORD_REST = 0.6;
+    const c01 = (x) => Math.min(1, Math.max(0, x));
     const SWORD_LEAN = 0.2;          // inclinação lateral: a ponta vai para dentro do corpo, não para fora
 
     // ---------------------------------------------------------------------
@@ -538,7 +539,7 @@
             } else if (b.phase >= 2 && b.specialCd <= 0 && dist <= 9) {
                 this._startAct('shock');
             } else if (dist <= DEF.attackRange && b.atkCd <= 0) {
-                this._startAct('melee');
+                this._startAct(this._pickMelee(b.phase));
             } else if (dist > DEF.attackRange * 0.8) {
                 b.moving = true;
                 this._moveToward(this.player.position.x, this.player.position.z, P.speed, dt);
@@ -547,9 +548,16 @@
             }
         }
 
+        /** Sorteia o golpe corpo a corpo: a fase 3 libera o ataque máximo. */
+        _pickMelee(phase) {
+            const pool = ['melee', 'upcut', 'sideslash', 'xcut', 'combo'];
+            if (phase >= 3) pool.push('maxatk');
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
         _startAct(type) {
             const b = this.boss;
-            b.act = { type, t: 0, hit: false, stage: 'wind', runT: 0, dirX: 0, dirZ: 0 };
+            b.act = { type, t: 0, hit: false, hit2: false, hits: [false, false, false], stage: 'wind', runT: 0, dirX: 0, dirZ: 0 };
             b.moving = false;
             if (type === 'shock') b.specialCd = 7;
             if (type === 'dash') b.specialCd = 5.5;
@@ -596,6 +604,37 @@
                     }
                     if (a.runT >= 0.55) this._endAct(P.atkCd * 0.7);
                 }
+            } else if (a.type === 'upcut') {
+                // Corte de baixo para cima: golpe no meio do movimento
+                if (a.t >= 0.42 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.85); }
+                if (a.t >= 0.8) this._endAct(P.atkCd);
+            } else if (a.type === 'sideslash') {
+                // Corte horizontal da esquerda para a direita
+                if (a.t >= 0.4 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach * 1.1) this._hitPlayer(DEF.damage * 0.8); }
+                if (a.t >= 0.75) this._endAct(P.atkCd);
+            } else if (a.type === 'xcut') {
+                // Dois cortes diagonais formando um X (golpes aos 0,3 s e 0,6 s)
+                if (a.t >= 0.3 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.55); }
+                if (a.t >= 0.6 && !a.hit2) { a.hit2 = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.55); }
+                if (a.t >= 0.95) this._endAct(P.atkCd);
+            } else if (a.type === 'combo') {
+                // Três golpes seguidos: dois cortes laterais e uma pancada final mais forte
+                const times = [0.3, 0.6, 0.95];
+                for (let i = 0; i < 3; i++) {
+                    if (a.t >= times[i] && !a.hits[i]) {
+                        a.hits[i] = true;
+                        if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * (i === 2 ? 0.75 : 0.45));
+                    }
+                }
+                if (a.t >= 1.3) this._endAct(P.atkCd * 1.2);
+            } else if (a.type === 'maxatk') {
+                // Carga de 1,9 s com a arma erguida; golpe total que racha o chão
+                if (a.t >= 1.9 && !a.hit) {
+                    a.hit = true;
+                    this._spawnRing(b.pos, DEF.shockRadius * 1.2, 0.9);
+                    if (dist <= DEF.shockRadius * 1.1) this._hitPlayer(DEF.damage * 1.8);
+                }
+                if (a.t >= 2.5) this._endAct(P.atkCd * 1.5);
             }
         }
 
@@ -682,6 +721,9 @@
             }
             p.weapon.rotation.x = SWORD_REST;
 
+            // Zera rotações laterais fora dos golpes que as usam
+            p.armR.rotation.z *= 0.85;
+            p.torso.rotation.y *= 0.85;
             if (a && a.type === 'melee') {
                 // Espada erguida (0–0,45 s) e golpe para baixo (0,45–0,75 s)
                 const k = a.t < 0.45 ? ease(a.t / 0.45) : ease((a.t - 0.45) / 0.3);
@@ -694,6 +736,65 @@
                 p.armL.rotation.x = (-2.8 * k) * (1 - fall);
                 p.armR.rotation.x = (-2.8 * k) * (1 - fall);
                 p.torso.rotation.x = -0.15 * k;
+            } else if (a && a.type === 'upcut') {
+                // De baixo para cima, arma subindo pela frente até o alto
+                const k = ease(c01(a.t / 0.42));
+                p.armR.rotation.x = 0.9 - 3.8 * k;
+                p.armR.rotation.z = 0.35 * (1 - k);
+                p.torso.rotation.x = 0.2 * (1 - k) - 0.25 * k;
+                p.armL.rotation.x = -0.4 * k;
+            } else if (a && a.type === 'sideslash') {
+                // Arma na altura do peito, varrendo da esquerda para a direita
+                const k = ease(c01(a.t / 0.4));
+                p.armR.rotation.x = -1.3;
+                p.armR.rotation.z = 1.0 - 2.0 * k;
+                p.torso.rotation.y = 0.6 - 1.2 * k;
+                p.armL.rotation.x = -0.5;
+            } else if (a && a.type === 'xcut') {
+                // Primeiro corte ↘ (esquerda-alto para direita-baixo), depois ↙
+                if (a.t < 0.3) {
+                    const k = ease(c01(a.t / 0.3));
+                    p.armR.rotation.x = -2.2 + 1.6 * k;
+                    p.armR.rotation.z = 0.9 - 1.8 * k;
+                } else {
+                    const k = ease(c01((a.t - 0.3) / 0.3));
+                    p.armR.rotation.x = -0.6 - 1.6 * k;
+                    p.armR.rotation.z = -0.9 + 1.8 * k;
+                }
+            } else if (a && a.type === 'combo') {
+                // Corte (esq→dir), corte (dir→esq), pancada de cima
+                if (a.t < 0.3) {
+                    const k = ease(c01(a.t / 0.3));
+                    p.armR.rotation.x = -1.4;
+                    p.armR.rotation.z = 1.0 - 2.0 * k;
+                    p.torso.rotation.y = 0.5 - 1.0 * k;
+                } else if (a.t < 0.6) {
+                    const k = ease(c01((a.t - 0.3) / 0.3));
+                    p.armR.rotation.x = -1.4;
+                    p.armR.rotation.z = -1.0 + 2.0 * k;
+                    p.torso.rotation.y = -0.5 + 1.0 * k;
+                } else {
+                    const k = ease(c01((a.t - 0.6) / 0.35));
+                    p.armR.rotation.x = -1.4 - 1.5 * k;
+                    p.armR.rotation.z = 0;
+                    p.torso.rotation.y = 0;
+                    p.torso.rotation.x = 0.3 * k;
+                }
+            } else if (a && a.type === 'maxatk') {
+                // Carga: ergue a arma com os dois braços e os olhos brilham; depois desce com força
+                if (a.t < 1.9) {
+                    const k = ease(c01(a.t / 1.3));
+                    p.armR.rotation.x = -3.0 * k;
+                    p.armL.rotation.x = -3.0 * k;
+                    p.torso.rotation.x = -0.2 * k;
+                    p.eyeMat.emissiveIntensity = 1.6 + 3 * k;
+                } else {
+                    const k = ease(c01((a.t - 1.9) / 0.15));
+                    p.armR.rotation.x = -3.0 + 3.9 * k;
+                    p.armL.rotation.x = -3.0 + 3.9 * k;
+                    p.torso.rotation.x = -0.2 + 0.6 * k;
+                    p.eyeMat.emissiveIntensity = 4.6;
+                }
             } else if (a && a.type === 'dash') {
                 if (a.stage === 'wind') {
                     const k = ease(a.t / 0.9);
