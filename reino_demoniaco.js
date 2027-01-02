@@ -363,7 +363,7 @@
             this._dungeonPts = [];
             this.monsterSpawns = [];
             this.spawnPoint = { x: SPAWN.x, z: SPAWN.z };
-            this.throneSpot = { x: KING_HOME.x, z: KING_HOME.z };
+            this.throneSpot = { x: THRONE.x, z: THRONE.z };
         }
 
         /** Chão plano na altura 0. */
@@ -1194,6 +1194,7 @@
                 // O Rei Demônio fica no reino, em frente ao trono
                 if (typeof MonstroCavernaManager !== 'undefined') {
                     game.reiDemonio = new MonstroCavernaManager(game.scene, world, game.player, {
+                        seatHeight: 1.2,   // sentado no assento do trono (topo da base)
                         onPlayerHit: () => {
                             const o = document.getElementById('damage-overlay');
                             if (o) {

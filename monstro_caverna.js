@@ -34,6 +34,8 @@
         biteReach: 2.6,        // alcance da cabeça
         roarRadius: 6.5,
         speedFactor: 0.8,      // deixa os golpes mais rápidos (menos pausa)
+        wakeRange: 12,         // distância em que o rei levanta do trono
+        quakeTime: 2.4,        // duração do tremor ao rugir
         xp: 600,
         goldMin: 300,
         goldMax: 450
@@ -55,6 +57,14 @@
     };
     const POSE_KEYS = Object.keys(BASE);
     const P = (o) => Object.assign({}, BASE, o);
+
+    // Sentado no trono: quadril no assento, coxas para frente e canelas para baixo
+    const SIT = P({
+        col: [-0.05, 0, 0], peito: [0, 0, 0], pesc: [-0.05, 0, 0], cab: [-0.1, 0, 0], mand: [0.05, 0, 0],
+        omE: [-0.9, 0, -0.25], omD: [-0.9, 0, 0.25], coE: [-0.9, 0, 0], coD: [-0.9, 0, 0], maoE: [-0.2, 0, 0], maoD: [-0.2, 0, 0],
+        cxE: [-1.57, 0, -0.12], cxD: [-1.57, 0, 0.12], joE: [1.57, 0, 0], joD: [1.57, 0, 0], peE: [0, 0, 0], peD: [0, 0, 0],
+        y: [1.45], z: [0]
+    });
 
     // Golpes: [duração, pose alvo (null = segura a anterior), evento no fim do trecho]
     const GOLPES = {
@@ -89,6 +99,12 @@
             [0.13, P({ col: [0.45, -0.65, 0], peito: [0.2, -0.45, 0], omE: [-1.4, 0, 0.6], coE: [-0.2, 0, 0], omD: [-0.6, 0, 0.7], coD: [-1.2, 0, 0], mand: [0.9, 0, 0], z: [1.1] }), 'corte'],
             [0.25, null],
             [0.45, BASE]
+        ],
+        // Levantar do trono: inclina, estende as pernas e rugindo ao ficar de pé
+        Levantar: [
+            [0.8, P({ col: [0.45, 0, 0], peito: [0.3, 0, 0], cab: [-0.2, 0, 0], omE: [-1.2, 0, -0.3], omD: [-1.2, 0, 0.3], coE: [-1.4, 0, 0], coD: [-1.4, 0, 0], cxE: [-1.1, 0, -0.12], cxD: [-1.1, 0, 0.12], joE: [1.2, 0, 0], joD: [1.2, 0, 0], y: [1.8], z: [0.2] })],
+            [0.9, P({ col: [0.18, 0, 0], peito: [0.05, 0, 0], omE: [0.05, 0, -0.38], omD: [0.05, 0, 0.38], coE: [-0.55, 0, 0], coD: [-0.55, 0, 0], cxE: [-0.35, 0, -0.12], cxD: [-0.35, 0, 0.12], joE: [0.65, 0, 0], joD: [0.65, 0, 0], y: [2.22], z: [0.3] }), 'levantar'],
+            [0.6, BASE]
         ]
     };
 
@@ -387,18 +403,20 @@
             this.player = player;
             this.onPlayerHit = options.onPlayerHit || null;
             this.onDeath = options.onDeath || null;
+            this.seatHeight = options.seatHeight || 0;   // altura do assento (ex.: base do trono)
             this.boss = null;
             this._fx = [];
+            this._quake = 0;
         }
 
         async spawn(x, z) {
             const renderer = (typeof Game !== 'undefined' && Game.renderer) ? Game.renderer : null;
             const parts = buildMonster(renderer);
-            const y = this.world.getTerrainHeight(x, z);
+            const y = this.world.getTerrainHeight(x, z) + this.seatHeight;
             const pos = new THREE.Vector3(x, y, z);
             const home = pos.clone();
             parts.root.position.copy(pos);
-            parts.root.rotation.y = Math.PI; // começa de frente para o corredor de entrada
+            parts.root.rotation.y = 0; // sentado de frente para o jogador, que chega pela entrada
             this.scene.add(parts.root);
 
             this.boss = {
@@ -408,17 +426,17 @@
                 hp: DEF.hp,
                 maxHp: DEF.hp,
                 phase: 1,
-                state: 'DORMANT',   // DORMANT | CHASE | DEAD
+                state: 'SEATED',   // SEATED | RISING | CHASE | DORMANT | DEAD
                 atkCd: 0,
                 act: null,          // golpe em andamento
-                pose: Object.assign({}, BASE),
+                pose: Object.assign({}, SIT),
                 animTime: 0,
                 roarT: 0,
                 moving: false,
                 hitFlash: 0,
                 alive: true,
                 deathT: 0,
-                rotY: parts.root.rotation.y
+                rotY: 0
             };
             this._updateHud();
             return this.boss;
@@ -451,7 +469,10 @@
             const ph = r <= 0.33 ? 3 : (r <= 0.66 ? 2 : 1);
             if (ph !== b.phase) this._setPhase(ph);
 
-            if (b.state === 'DORMANT') {
+            if (b.state === 'SEATED') {
+                b.moving = false;
+                if (dist < DEF.wakeRange) this._wake();
+            } else if (b.state === 'DORMANT') {
                 b.moving = false;
                 if (dist < DEF.aggroRange) {
                     b.state = 'CHASE';
@@ -460,6 +481,7 @@
             } else if (b.act) {
                 this._runAct(dt);
             } else {
+                if (b.state === 'RISING') b.state = 'CHASE';
                 // Jogador fugiu da sala: o monstro volta a dormir
                 if (dist > 30) {
                     b.state = 'DORMANT';
@@ -470,9 +492,38 @@
                 }
             }
 
-            this._face(dx, dz);
+            if (b.state !== 'SEATED') this._face(dx, dz);
             this._animate(dt);
+            this._applyQuake(dt);
             this._updateHud();
+        }
+
+        /** Acorda do trono: levanta com o golpe 'Levantar' (rugido ao ficar de pé). */
+        _wake() {
+            const b = this.boss;
+            if (!b || b.state !== 'SEATED') return;
+            b.state = 'RISING';
+            this._startAct('Levantar');
+            this._toast('O Rei Demônio desperta!', 'red');
+        }
+
+        /** Tremor: sacode a câmera e o corpo do rei durante o rugido, e depois assenta. */
+        _applyQuake(dt) {
+            const b = this.boss;
+            const root = b.parts.root;
+            if (this._quake > 0) {
+                this._quake -= dt;
+                const k = Math.max(0, Math.min(1, this._quake / 0.8));
+                const amp = 0.12 * (0.5 + 0.5 * k);
+                root.position.set(b.pos.x + (Math.random() - 0.5) * amp, b.pos.y, b.pos.z + (Math.random() - 0.5) * amp);
+                const cam = (typeof Game !== 'undefined') ? Game.camera : null;
+                if (cam) {
+                    cam.position.x += (Math.random() - 0.5) * 0.3 * k;
+                    cam.position.y += (Math.random() - 0.5) * 0.3 * k;
+                }
+            } else {
+                root.position.copy(b.pos);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -547,6 +598,12 @@
                 case 'mordida':
                     if (this._partHits(J.cab, DEF.biteReach)) this._hitPlayer(DEF.biteDamage);
                     break;
+                case 'levantar':
+                    b.roarT = 0.8;
+                    this._quake = DEF.quakeTime;
+                    this._spawnRing(b.pos, 8, 0.9);
+                    if (typeof Game !== 'undefined') Game.spawnParticles?.(b.pos, 0x9a7a5a, 30);
+                    break;
                 case 'rugido':
                     b.roarT = 0.8;
                     this._spawnRing(b.pos, DEF.roarRadius, 0.7);
@@ -602,7 +659,9 @@
             }
             b.pos.x = nx;
             b.pos.z = nz;
-            b.pos.y = this.world.getTerrainHeight(nx, nz);
+            // Desce da base do trono aos poucos (sem salto)
+            const ty = this.world.getTerrainHeight(nx, nz);
+            b.pos.y = ty + Math.max(0, b.pos.y - ty) * 0.85;
             b.parts.root.position.copy(b.pos);
         }
 
@@ -676,6 +735,7 @@
             const dot = (fx * dx + fz * dz) / (dist || 1);
             if (dot < 0.0) return { hit: false, kills };
 
+            if (b.state === 'SEATED') this._wake();
             const dmg = typeof this.player.getAttackDamage === 'function' ? this.player.getAttackDamage() : 25;
             b.hp -= dmg;
             b.hitFlash = 0.12;
