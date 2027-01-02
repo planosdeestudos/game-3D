@@ -30,6 +30,7 @@
         shockDamage: 30,       // onda de choque (fase 2)
         shockRadius: 7.5,
         punchDamage: 38,       // dano de um soco
+        kickDamage: 44,        // dano de um chute
         fistReach: 1.7,        // alcance do punho (plano horizontal)
         dashDamage: 40,        // investida (fase 3)
         xp: 600,
@@ -247,12 +248,19 @@
             hip.position.set(x, 2.1, 0);
             root.add(hip);
             lathe([[0.24, -1.0], [0.34, -0.7], [0.38, -0.35], [0.36, 0.0]], mat.armor, 0, 0, 0, hip);     // coxa
-            lathe([[0.17, -1.92], [0.22, -1.6], [0.26, -1.25], [0.25, -1.0]], mat.dark, 0, 0, 0, hip);    // canela
-            add(new THREE.SphereGeometry(0.38, 14, 10), mat.dark, 0, -2.0, 0.12, hip).scale.set(1, 0.6, 1.4); // casco
-            return hip;
+            const knee = new THREE.Group();                                                                // joelho
+            knee.position.set(0, -1.0, 0);
+            hip.add(knee);
+            add(new THREE.SphereGeometry(0.26, 12, 10), mat.trim, 0, 0, 0, knee);
+            lathe([[0.17, -0.92], [0.22, -0.6], [0.26, -0.25], [0.25, 0.0]], mat.dark, 0, 0, 0, knee);    // canela
+            const foot = add(new THREE.SphereGeometry(0.38, 14, 10), mat.dark, 0, -0.98, 0.12, knee);     // pé (casco)
+            foot.scale.set(1, 0.6, 1.4);
+            return { hip, knee, foot };
         };
-        const legL = makeLeg(-0.5);
-        const legR = makeLeg(0.5);
+        const legLParts = makeLeg(-0.5);
+        const legRParts = makeLeg(0.5);
+        const legL = legLParts.hip;
+        const legR = legRParts.hip;
 
         // Quadril
         lathe([[0.5, 0.0], [0.62, 0.25], [0.66, 0.45], [0.6, 0.55]], mat.dark, 0, 2.05, 0);
@@ -363,7 +371,7 @@
         hud.add(nameSprite);
 
         return {
-            root, legL, legR, torso, head, armL, armR, elbowL: armLParts.elbow, elbowR: armRParts.elbow, fistL: armLParts.fist, fistR: armRParts.fist, cape, ring, hud, barBg, barFg,
+            root, legL, legR, torso, head, armL, armR, elbowL: armLParts.elbow, elbowR: armRParts.elbow, fistL: armLParts.fist, fistR: armRParts.fist, kneeL: legLParts.knee, kneeR: legRParts.knee, footL: legLParts.foot, footR: legRParts.foot, cape, ring, hud, barBg, barFg,
             eyeMat: mat.eye, edgeMat: mat.edge, trimMat: mat.trim, mats: mat
         };
     }
@@ -488,9 +496,9 @@
             const b = this.boss;
             const P = PHASES[b.phase - 1];
             if (dist <= DEF.attackRange && b.atkCd <= 0) {
-                // Alterna soco direito e esquerdo
-                b.lastPunch = b.lastPunch === 'punchR' ? 'punchL' : 'punchR';
-                this._startAct(b.lastPunch);
+                // Sorteia entre socos e chutes, direito e esquerdo
+                const pool = ['punchR', 'punchL', 'kickR', 'kickL'];
+                this._startAct(pool[Math.floor(Math.random() * pool.length)]);
             } else if (dist > DEF.attackRange * 0.8) {
                 b.moving = true;
                 this._moveToward(this.player.position.x, this.player.position.z, P.speed, dt);
@@ -510,12 +518,17 @@
             const a = b.act;
             const P = PHASES[b.phase - 1];
             a.t += dt;
-            // O golpe sai quando o punho chega à frente (0,28 s)
-            if (a.t >= 0.28 && !a.hit) {
+            // Socos: golpe aos 0,18 s; chutes: golpe aos 0,22 s
+            const isKick = a.type.startsWith('kick');
+            if (a.t >= (isKick ? 0.22 : 0.18) && !a.hit) {
                 a.hit = true;
-                const fist = a.type === 'punchR' ? b.parts.fistR : b.parts.fistL;
-                if (this._fistHits(fist)) this._hitPlayer(DEF.punchDamage);
+                const part = a.type === 'punchR' ? b.parts.fistR
+                    : a.type === 'punchL' ? b.parts.fistL
+                    : a.type === 'kickR' ? b.parts.footR : b.parts.footL;
+                if (this._fistHits(part)) this._hitPlayer(isKick ? DEF.kickDamage : DEF.punchDamage);
             }
+            // Recuperação curta: o próximo golpe sai logo em seguida
+            if (a.t >= (isKick ? 0.5 : 0.42)) this._endAct(P.atkCd * 0.35);
             if (a.t >= 0.62) this._endAct(P.atkCd * 0.6);
         }
 
@@ -616,6 +629,39 @@
             p.elbowL.rotation.x = -0.35;
             p.elbowR.rotation.x = -0.35;
 
+            if (!(a && a.type.startsWith('kick'))) {
+                p.kneeL.rotation.x *= 0.8;
+                p.kneeR.rotation.x *= 0.8;
+                p.torso.rotation.x *= 0.85;
+            }
+            if (a && (a.type === 'kickR' || a.type === 'kickL')) {
+                // Chute: perna recolhida pelo joelho, estendida para frente, e volta
+                const R = a.type === 'kickR';
+                const sg = R ? 1 : -1;
+                const hip = R ? p.legR : p.legL, knee = R ? p.kneeR : p.kneeL;
+                // [tempo, quadril, joelho, tronco]
+                const kf = [
+                    [0, 0, 0, 0],
+                    [0.1, -0.9, -1.5, -0.12],
+                    [0.22, -1.45, -0.05, -0.2],
+                    [0.36, -0.5, -0.6, -0.05],
+                    [0.5, 0, 0, 0]
+                ];
+                let i = 0;
+                while (i < kf.length - 2 && a.t > kf[i + 1][0]) i++;
+                const u = ease((a.t - kf[i][0]) / (kf[i + 1][0] - kf[i][0]));
+                const lerp = (x, y) => x + (y - x) * u;
+                hip.rotation.x = lerp(kf[i][1], kf[i + 1][1]);
+                knee.rotation.x = lerp(kf[i][2], kf[i + 1][2]);
+                p.torso.rotation.x = lerp(kf[i][3], kf[i + 1][3]);
+                // Braços em guarda enquanto chuta
+                p.armL.rotation.x = -0.9;
+                p.armR.rotation.x = -0.9;
+                p.elbowL.rotation.x = -1.6;
+                p.elbowR.rotation.x = -1.6;
+                void sg;
+            }
+
             if (a && (a.type === 'punchR' || a.type === 'punchL')) {
                 // Soco: guarda → braço estende pelo cotovelo → tronco gira → recolhe à guarda
                 const R = a.type === 'punchR';
@@ -625,10 +671,10 @@
                 // [tempo, ombro, cotovelo, giro do tronco]
                 const kf = [
                     [0, -0.3, -0.35, 0],
-                    [0.12, -1.05, -1.9, -0.35 * sg],
-                    [0.28, -1.55, -0.05, 0.4 * sg],
-                    [0.45, -1.3, -1.0, 0.15 * sg],
-                    [0.62, -0.3, -0.35, 0]
+                    [0.08, -1.05, -1.9, -0.35 * sg],
+                    [0.18, -1.55, -0.05, 0.4 * sg],
+                    [0.3, -1.3, -1.0, 0.15 * sg],
+                    [0.42, -0.3, -0.35, 0]
                 ];
                 let i = 0;
                 while (i < kf.length - 2 && a.t > kf[i + 1][0]) i++;
