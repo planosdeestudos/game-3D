@@ -1206,8 +1206,8 @@
                     await game.reiDemonio.spawn(world.throneSpot.x, world.throneSpot.z);
                 }
 
-                game.scene.fog = new THREE.FogExp2(0x3a1010, 0.0042);
-                game.scene.background = new THREE.Color(0x1a0505);
+                game.scene.fog = new THREE.FogExp2(0x6a2c1c, 0.003);
+                game.scene.background = new THREE.Color(0x3a1610);
 
                 game.showToast('Reino Demoníaco — o Monstro das Cavernas governa daqui.', 'red');
             } catch (err) {
@@ -1221,11 +1221,11 @@
         /** Céu vermelho e luz de brasas (só no reino); devolve false fora dele. */
         atmosphere(game) {
             if (game.mapId !== 7) return false;
-            game.sunLight.intensity = 0.3;
+            game.sunLight.intensity = 0.65;
             game.sunLight.color.setHex(0xff8a5a);
-            game.ambientLight.intensity = 0.55;
+            game.ambientLight.intensity = 0.95;
             game.ambientLight.color.setHex(0xff9a7a);
-            game.moonLight.intensity = 0.25;
+            game.moonLight.intensity = 0.5;
             if (game.sunMesh) game.sunMesh.visible = false;
             if (game.cloudGroup) game.cloudGroup.visible = false;
             return true;
