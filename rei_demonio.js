@@ -29,6 +29,7 @@
         damage: 45,            // golpe corpo a corpo
         shockDamage: 30,       // onda de choque (fase 2)
         shockRadius: 7.5,
+        weaponReach: 2.0,      // raio de acerto da cabeça da maça (plano horizontal)
         dashDamage: 40,        // investida (fase 3)
         xp: 600,
         goldMin: 300,
@@ -550,7 +551,7 @@
 
         /** Sorteia o golpe corpo a corpo: a fase 3 libera o ataque máximo. */
         _pickMelee(phase) {
-            const pool = ['melee', 'upcut', 'sideslash', 'xcut', 'combo'];
+            const pool = ['melee', 'downcut', 'sideslash', 'xcut', 'combo'];
             if (phase >= 3) pool.push('maxatk');
             return pool[Math.floor(Math.random() * pool.length)];
         }
@@ -573,7 +574,7 @@
                 // Aviso de 0,45 s, depois o golpe
                 if (a.t >= 0.45 && !a.hit) {
                     a.hit = true;
-                    if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage);
+                    if (this._weaponHits()) this._hitPlayer(DEF.damage);
                 }
                 if (a.t >= 0.75) this._endAct(P.atkCd);
             } else if (a.type === 'shock') {
@@ -604,18 +605,18 @@
                     }
                     if (a.runT >= 0.55) this._endAct(P.atkCd * 0.7);
                 }
-            } else if (a.type === 'upcut') {
-                // Corte de baixo para cima: golpe no meio do movimento
-                if (a.t >= 0.42 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.85); }
-                if (a.t >= 0.8) this._endAct(P.atkCd);
+            } else if (a.type === 'downcut') {
+                // Corte para baixo: a maça despenca da altura da cabeça até o chão, à frente
+                if (a.t >= 0.46 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 1.0); }
+                if (a.t >= 0.85) this._endAct(P.atkCd);
             } else if (a.type === 'sideslash') {
                 // Corte horizontal da esquerda para a direita
-                if (a.t >= 0.4 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach * 1.1) this._hitPlayer(DEF.damage * 0.8); }
+                if (a.t >= 0.4 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.8); }
                 if (a.t >= 0.75) this._endAct(P.atkCd);
             } else if (a.type === 'xcut') {
                 // Dois cortes diagonais formando um X (golpes aos 0,3 s e 0,6 s)
-                if (a.t >= 0.3 && !a.hit) { a.hit = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.55); }
-                if (a.t >= 0.6 && !a.hit2) { a.hit2 = true; if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * 0.55); }
+                if (a.t >= 0.3 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.55); }
+                if (a.t >= 0.6 && !a.hit2) { a.hit2 = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.55); }
                 if (a.t >= 0.95) this._endAct(P.atkCd);
             } else if (a.type === 'combo') {
                 // Três golpes seguidos: dois cortes laterais e uma pancada final mais forte
@@ -623,7 +624,7 @@
                 for (let i = 0; i < 3; i++) {
                     if (a.t >= times[i] && !a.hits[i]) {
                         a.hits[i] = true;
-                        if (dist <= DEF.hitReach) this._hitPlayer(DEF.damage * (i === 2 ? 0.75 : 0.45));
+                        if (this._weaponHits()) this._hitPlayer(DEF.damage * (i === 2 ? 0.75 : 0.45));
                     }
                 }
                 if (a.t >= 1.3) this._endAct(P.atkCd * 1.2);
@@ -642,6 +643,19 @@
             const b = this.boss;
             b.act = null;
             b.atkCd = cd;
+        }
+
+        /** Acerto real: a cabeça e o cabo da maça precisam estar perto do jogador (plano horizontal). */
+        _weaponHits() {
+            const b = this.boss, w = b.parts.weapon;
+            w.updateMatrixWorld(true);
+            const pts = [new THREE.Vector3(0, 2.6, 0), new THREE.Vector3(0, 1.2, 0)];
+            for (const v of pts) {
+                w.localToWorld(v);
+                const px = this.player.position.x - v.x, pz = this.player.position.z - v.z;
+                if (Math.hypot(px, pz) <= DEF.weaponReach) return true;
+            }
+            return false;
         }
 
         _hitPlayer(amount) {
@@ -736,13 +750,21 @@
                 p.armL.rotation.x = (-2.8 * k) * (1 - fall);
                 p.armR.rotation.x = (-2.8 * k) * (1 - fall);
                 p.torso.rotation.x = -0.15 * k;
-            } else if (a && a.type === 'upcut') {
-                // De baixo para cima, arma subindo pela frente até o alto
-                const k = ease(c01(a.t / 0.42));
-                p.armR.rotation.x = 0.9 - 3.8 * k;
-                p.armR.rotation.z = 0.35 * (1 - k);
-                p.torso.rotation.x = 0.2 * (1 - k) - 0.25 * k;
-                p.armL.rotation.x = -0.4 * k;
+            } else if (a && a.type === 'downcut') {
+                // Maça erguida acima da cabeça e despencando para baixo, à frente do corpo
+                if (a.t < 0.35) {
+                    const k = ease(c01(a.t / 0.35));
+                    p.armR.rotation.x = -3.0 * k;
+                    p.armR.rotation.z = 0.15 * k;
+                    p.torso.rotation.x = -0.25 * k;
+                    p.armL.rotation.x = -0.5 * k;
+                } else {
+                    const k = ease(c01((a.t - 0.35) / 0.15));
+                    p.armR.rotation.x = -3.0 + 3.8 * k;
+                    p.armR.rotation.z = 0.15 * (1 - k);
+                    p.torso.rotation.x = -0.25 + 0.55 * k;
+                    p.armL.rotation.x = -0.5 + 0.2 * k;
+                }
             } else if (a && a.type === 'sideslash') {
                 // Arma na altura do peito, varrendo da esquerda para a direita
                 const k = ease(c01(a.t / 0.4));
