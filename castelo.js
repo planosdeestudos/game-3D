@@ -712,6 +712,7 @@
             lock.position.set(0, 0.72 * s, 0.58 * s);
             g.add(lock);
 
+            ChestInterior.add(g, { w: 1.7 * s, d: 1.1 * s, topY: 0.97 * s, s: s });
             const lidPivot = new THREE.Group();
             lidPivot.position.set(0, 0.97 * s, -0.55 * s);
             g.add(lidPivot);

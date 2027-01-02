@@ -1216,6 +1216,7 @@
             group.add(keyhole);
 
             // Tampa com pivô na borda traseira
+            ChestInterior.add(group, { w: 1.7 * s, d: 1.1 * s, topY: 0.97 * s, s: s });
             const lidPivot = new THREE.Group();
             lidPivot.position.set(0, 0.97 * s, -0.55 * s);
             group.add(lidPivot);

@@ -253,6 +253,7 @@
             const wood = rock(0x6b3a17), gold = rock(0xd4a12a);
             add(c, new THREE.BoxGeometry(1.7, 0.9, 1.1), wood, 0, 0.5, 0);
             add(c, new THREE.BoxGeometry(0.3, 0.35, 0.1), gold, 0, 0.75, 0.58);
+            ChestInterior.add(c, { w: 1.7, d: 1.1, topY: 0.95, s: 1 });
             const lidPivot = new THREE.Group();
             lidPivot.position.set(0, 0.95, -0.55);
             add(lidPivot, new THREE.BoxGeometry(1.75, 0.25, 1.15), gold, 0, 0.1, 0.55);

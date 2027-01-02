@@ -119,7 +119,8 @@
             band.position.set(x, 0.35, 0);
             group.add(band);
         }
-        const lidPivot = new THREE.Group();
+        ChestInterior.add(group, { w: 1.1, d: 0.75, topY: 0.7, s: 1 });
+            const lidPivot = new THREE.Group();
         lidPivot.position.set(0, 0.7, -0.375);
         group.add(lidPivot);
         const lid = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.25, 0.75), wood);
