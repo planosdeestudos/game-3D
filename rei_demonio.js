@@ -32,6 +32,7 @@
         punchDamage: 38,       // dano de um soco
         kickDamage: 44,        // dano de um chute
         fistReach: 1.7,        // alcance do punho (plano horizontal)
+        kickReach: 2.6,        // alcance do pé no chute (plano horizontal)
         dashDamage: 40,        // investida (fase 3)
         xp: 600,
         goldMin: 300,
@@ -525,7 +526,7 @@
                 const part = a.type === 'punchR' ? b.parts.fistR
                     : a.type === 'punchL' ? b.parts.fistL
                     : a.type === 'kickR' ? b.parts.footR : b.parts.footL;
-                if (this._fistHits(part)) this._hitPlayer(isKick ? DEF.kickDamage : DEF.punchDamage);
+                if (this._fistHits(part, isKick ? DEF.kickReach : DEF.fistReach)) this._hitPlayer(isKick ? DEF.kickDamage : DEF.punchDamage);
             }
             // Recuperação curta: o próximo golpe sai logo em seguida
             if (a.t >= (isKick ? 0.5 : 0.42)) this._endAct(P.atkCd * 0.35);
@@ -539,13 +540,13 @@
         }
 
         /** Acerto real: o punho precisa estar perto do jogador (plano horizontal e altura). */
-        _fistHits(fist) {
+        _fistHits(fist, reach = DEF.fistReach) {
             const v = new THREE.Vector3();
             fist.updateMatrixWorld(true);
             fist.getWorldPosition(v);
             const px = this.player.position.x - v.x, pz = this.player.position.z - v.z;
             const h = Math.abs(v.y - this.player.position.y);
-            return Math.hypot(px, pz) <= DEF.fistReach && h < 2.6;
+            return Math.hypot(px, pz) <= reach && h < 2.6;
         }
 
         _hitPlayer(amount) {
