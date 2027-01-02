@@ -5,7 +5,7 @@
  * e o trono do Rei Demônio no centro. Entrada: portal na sala do chefe do Labirinto.
  * Saída: portal perto da entrada, que volta à Vale Selvagem.
  *
- * Depende de: THREE, EnemyManager (inimigos.js), ReiDemonioManager (rei_demonio.js),
+ * Depende de: THREE, EnemyManager (inimigos.js), MonstroCavernaManager (monstro_caverna.js),
  *             Labirinto / LABIRINTO_ENTRANCE (labirinto.js).
  */
 (function (global) {
@@ -1191,9 +1191,9 @@
                     await game.enemyManager.spawn(() => {});
                 }
 
-                // O Rei Demônio fica no reino, em frente ao trono
-                if (typeof ReiDemonioManager !== 'undefined') {
-                    game.reiDemonio = new ReiDemonioManager(game.scene, world, game.player, {
+                // O Monstro das Cavernas fica no reino, em frente ao trono
+                if (typeof MonstroCavernaManager !== 'undefined') {
+                    game.reiDemonio = new MonstroCavernaManager(game.scene, world, game.player, {
                         onPlayerHit: () => {
                             const o = document.getElementById('damage-overlay');
                             if (o) {
@@ -1209,7 +1209,7 @@
                 game.scene.fog = new THREE.FogExp2(0x3a1010, 0.0042);
                 game.scene.background = new THREE.Color(0x1a0505);
 
-                game.showToast('Reino Demoníaco — o Rei Demônio governa daqui.', 'red');
+                game.showToast('Reino Demoníaco — o Monstro das Cavernas governa daqui.', 'red');
             } catch (err) {
                 console.error('[ReinoDemoniaco]', err);
                 game.showToast('Erro ao carregar o Reino Demoníaco', 'red');
