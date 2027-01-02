@@ -492,7 +492,8 @@
                 }
             }
 
-            if (b.state !== 'SEATED') this._face(dx, dz);
+            // Só gira para o jogador depois de ficar de pé (CHASE); sentado ou levantando, mantém a frente do trono
+            if (b.state === 'CHASE' || b.state === 'DORMANT') this._face(dx, dz);
             this._animate(dt);
             this._applyQuake(dt);
             this._updateHud();
