@@ -1191,7 +1191,7 @@
                     await game.enemyManager.spawn(() => {});
                 }
 
-                // O Monstro das Cavernas fica no reino, em frente ao trono
+                // O Rei Demônio fica no reino, em frente ao trono
                 if (typeof MonstroCavernaManager !== 'undefined') {
                     game.reiDemonio = new MonstroCavernaManager(game.scene, world, game.player, {
                         onPlayerHit: () => {
@@ -1209,7 +1209,7 @@
                 game.scene.fog = new THREE.FogExp2(0x6a2c1c, 0.003);
                 game.scene.background = new THREE.Color(0x3a1610);
 
-                game.showToast('Reino Demoníaco — o Monstro das Cavernas governa daqui.', 'red');
+                game.showToast('Reino Demoníaco — o Rei Demônio governa daqui.', 'red');
             } catch (err) {
                 console.error('[ReinoDemoniaco]', err);
                 game.showToast('Erro ao carregar o Reino Demoníaco', 'red');

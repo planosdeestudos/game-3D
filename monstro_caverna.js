@@ -1,5 +1,5 @@
 /**
- * monstro_caverna.js — Chefe "Monstro das Cavernas" (substitui o Rei Demônio no Reino Demoníaco).
+ * monstro_caverna.js — Chefe "Rei Demônio" do Reino Demoníaco (modelo de criatura das cavernas).
  *
  * Modelo procedural: criatura humanoide com chifres, garras, presas e armadura dourada.
  * Golpes: Garra, Esmagar, Mordida, Rugido e Combo de garras. O dano só sai quando a
@@ -18,7 +18,7 @@
     'use strict';
 
     const DEF = {
-        label: 'Monstro das Cavernas',
+        label: 'Rei Demônio',
         hp: 900,
         aggroRange: 22,        // distância para acordar
         leash: 14,             // não sai muito da sala
@@ -357,7 +357,7 @@
         nameSprite.renderOrder = 10;
         hud.add(nameSprite);
 
-        return { root, J, hud, barBg, barFg, eyeMat: olho, trimMat: rubi, mats: { ferro, bronze } };
+        return { root, J, ring, hud, barBg, barFg, eyeMat: olho, trimMat: rubi, mats: { ferro, bronze } };
     }
 
     function makeNameSprite(text) {
@@ -455,7 +455,7 @@
                 b.moving = false;
                 if (dist < DEF.aggroRange) {
                     b.state = 'CHASE';
-                    this._toast('O Monstro das Cavernas acordou!', 'amber');
+                    this._toast('O Rei Demônio acordou!', 'amber');
                 }
             } else if (b.act) {
                 this._runAct(dt);
@@ -633,6 +633,17 @@
                 if (J[n]) J[n].rotation.set(r[0], r[1], r[2]);
             }
             J.quadril.position.set(0, pose.y[0] + f * 0.025, pose.z[0]);
+            // Caminhada: pernas alternam, braços balançam e o corpo sobe e desce a cada passo
+            if (b.moving && !b.act) {
+                const w = Math.sin(t * 7);
+                J.cxE.rotation.x += w * 0.45;
+                J.cxD.rotation.x -= w * 0.45;
+                J.joE.rotation.x += Math.max(0, -w) * 0.6;
+                J.joD.rotation.x += Math.max(0, w) * 0.6;
+                J.coE.rotation.x -= w * 0.3;
+                J.coD.rotation.x += w * 0.3;
+                J.quadril.position.y += Math.abs(Math.cos(t * 7)) * 0.08;
+            }
             J.peito.scale.setScalar(1 + f * 0.012);
             J.cab.rotation.y += Math.sin(t * 0.7) * 0.12 + (b.roarT > 0 ? Math.sin(t * 50) * 0.07 : 0);
             J.mand.rotation.x += f * 0.04;
@@ -692,6 +703,14 @@
             b.state = 'DEAD';
             b.act = null;
             b.parts.hud.visible = false;
+            // O anel dourado do chão some antes da queda
+            const ring = b.parts.ring;
+            if (ring) {
+                b.parts.root.remove(ring);
+                ring.geometry.dispose();
+                ring.material.dispose();
+                b.parts.ring = null;
+            }
             b.deathT = 0;
 
             const xp = DEF.xp;
@@ -700,9 +719,9 @@
             if (typeof this.player.gainXP === 'function') this.player.gainXP(xp);
             this.player.gold = (this.player.gold || 0) + gold;
 
-            this._toast(`O Monstro das Cavernas caiu! +${xp} XP · +${gold} ouro`, 'amber');
+            this._toast(`O Rei Demônio caiu! +${xp} XP · +${gold} ouro`, 'amber');
             if (typeof Game !== 'undefined') Game.spawnParticles?.(b.pos, 0xf59e0b, 30);
-            const rewards = { xp, gold, type: 'monstro_cavernas' };
+            const rewards = { xp, gold, type: 'rei_demonio' };
             if (typeof this.onDeath === 'function') this.onDeath(rewards);
             return rewards;
         }
@@ -714,7 +733,7 @@
             const b = this.boss;
             b.phase = ph;
             if (ph === 2) this._toast('O Monstro solta um rugido de choque!', 'red');
-            if (ph === 3) this._toast('O Monstro das Cavernas enfurece-se!', 'red');
+            if (ph === 3) this._toast('O Rei Demônio enfurece-se!', 'red');
             if (ph === 3 && typeof Game !== 'undefined') Game.spawnParticles?.(b.pos, 0xff6a10, 24);
         }
 
