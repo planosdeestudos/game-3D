@@ -29,7 +29,8 @@
         damage: 45,            // golpe corpo a corpo
         shockDamage: 30,       // onda de choque (fase 2)
         shockRadius: 7.5,
-        weaponReach: 2.0,      // raio de acerto da cabeça da maça (plano horizontal)
+        punchDamage: 38,       // dano de um soco
+        fistReach: 1.7,        // alcance do punho (plano horizontal)
         dashDamage: 40,        // investida (fase 3)
         xp: 600,
         goldMin: 300,
@@ -44,12 +45,8 @@
     ];
 
     const _v = { x: 0, z: 0 };
-    // Inclinação da espada em repouso (positivo = ponta para a frente)
-    const SWORD_REST = 0.6;
-    const c01 = (x) => Math.min(1, Math.max(0, x));
-    const SWORD_LEAN = 0.2;          // inclinação lateral: a ponta vai para dentro do corpo, não para fora
-
     // ---------------------------------------------------------------------
+    // MODELO    // ---------------------------------------------------------------------
     // MODELO
     // ---------------------------------------------------------------------
     // ---------------------------------------------------------------------
@@ -283,81 +280,36 @@
             tube([[sx * 1.42, 2.3, -0.2], [sx * 1.8, 2.7, -0.3], [sx * 2.0, 3.1, -0.5]], 0.09, mat.horn, torso);
         }
 
-        // ----- Braços (pivôs nos ombros) -----
+        // ----- Braços com articulações: ombro, cotovelo e punho -----
         const makeArm = (sx) => {
-            const arm = new THREE.Group();
-            arm.position.set(sx * 1.45, 1.7, 0);
-            torso.add(arm);
-            lathe([[0.2, -1.3], [0.3, -0.9], [0.34, -0.45], [0.3, 0.0]], mat.armor, 0, 0, 0, arm);        // braço
-            lathe([[0.25, -2.0], [0.28, -1.6], [0.32, -1.25], [0.3, -1.05]], mat.trim, 0, 0, 0, arm);     // braçadeira
-            add(new THREE.SphereGeometry(0.26, 14, 10), mat.dark, 0, -2.15, 0, arm).scale.set(1, 1.1, 0.9); // mão
+            const shoulder = new THREE.Group();
+            shoulder.position.set(sx * 1.45, 1.7, 0);
+            torso.add(shoulder);
+            lathe([[0.2, -1.3], [0.3, -0.9], [0.34, -0.45], [0.3, 0.0]], mat.armor, 0, 0, 0, shoulder);  // braço superior
+            add(new THREE.SphereGeometry(0.3, 14, 10), mat.trim, 0, 0, 0, shoulder);                    // articulação do ombro
+            const elbow = new THREE.Group();
+            elbow.position.set(0, -1.3, 0);
+            shoulder.add(elbow);
+            add(new THREE.SphereGeometry(0.27, 12, 10), mat.trim, 0, 0, 0, elbow);                       // cotovelo
+            lathe([[0.25, 0.0], [0.28, -0.35], [0.3, -0.6], [0.24, -0.74]], mat.armor, 0, 0, 0, elbow);  // antebraço
+            lathe([[0.27, -0.55], [0.31, -0.68], [0.31, -0.8]], mat.trim, 0, 0, 0, elbow);               // braçadeira
+            const wrist = new THREE.Group();
+            wrist.position.set(0, -0.82, 0);
+            elbow.add(wrist);
+            add(new THREE.SphereGeometry(0.16, 10, 8), mat.trim, 0, 0, 0, wrist);                        // punho
+            const fist = add(new THREE.SphereGeometry(0.27, 14, 10), mat.dark, 0, -0.27, 0.02, wrist);  // punho fechado
+            fist.scale.set(1, 1.05, 0.95);
             for (let i = -1; i <= 1; i++) {                                                               // garras
-                const c = add(new THREE.ConeGeometry(0.06, 0.36, 8), mat.horn, i * 0.11, -2.42, 0.06, arm);
+                const c = add(new THREE.ConeGeometry(0.06, 0.34, 8), mat.horn, i * 0.11, -0.6, 0.06, wrist);
                 c.rotation.x = Math.PI;
             }
-            return arm;
+            return { shoulder, elbow, fist };
         };
-        const armL = makeArm(-1);
-        const armR = makeArm(1);
+        const armLParts = makeArm(-1);
+        const armRParts = makeArm(1);
+        const armL = armLParts.shoulder;
+        const armR = armRParts.shoulder;
 
-        // ----- Espada grande (mão direita) -----
-        // Maça demoníaca de ouro: cabo de ferro com couro, cabeça de ouro antigo com flanges, espinhos e núcleo em brasa
-        const goldTex = makeTex(256, (g, s) => {
-            g.fillStyle = '#a8780e'; g.fillRect(0, 0, s, s);
-            for (let i = 0; i < 380; i++) {
-                g.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,236,150' : '70,40,5'},${0.05 + Math.random() * 0.14})`;
-                g.lineWidth = 0.6 + Math.random() * 1.4;
-                const x = Math.random() * s, y = Math.random() * s;
-                g.beginPath(); g.arc(x, y, 4 + Math.random() * 30, Math.random() * 3, Math.random() * 3 + 1.2); g.stroke();
-            }
-            for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(120,10,0,${0.2 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 1 + Math.random() * 3, 0, Math.PI * 2); g.fill(); }
-        }, [1, 1]);
-        const leather = new THREE.MeshStandardMaterial({ map: makeTex(128, (g, s) => {
-            g.fillStyle = '#3b2616'; g.fillRect(0, 0, s, s);
-            g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3;
-            for (let i = -s; i < s * 2; i += 14) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + s, s); g.stroke(); }
-        }, [1, 3]), roughness: 0.7, metalness: 0.0 });
-        const gold = new THREE.MeshStandardMaterial({ map: goldTex, color: 0xffd27a, roughness: 0.3, metalness: 0.6, emissive: 0x2a0e00, emissiveIntensity: 0.6 });
-        const iron = new THREE.MeshStandardMaterial({ color: 0x2c2d33, roughness: 0.5, metalness: 0.6 });
-        const hellGlow = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-
-        const weapon = new THREE.Group();
-        weapon.position.set(0, -2.15, 0.1);
-        weapon.rotation.x = SWORD_REST;   // maça inclinada para a frente, na altura do peito
-        weapon.rotation.z = SWORD_LEAN;
-        armR.add(weapon);
-        // Cabo de ferro negro com punho de couro e anéis
-        lathe([[0.0, -0.75], [0.09, -0.7], [0.07, -0.5], [0.07, 0.3], [0.065, 1.4], [0.07, 2.0], [0.09, 2.15], [0.0, 2.2]], iron, 0, 0, 0, weapon);
-        add(new THREE.CylinderGeometry(0.095, 0.095, 0.95, 16), leather, 0, 0, 0, weapon);   // punho centrado na mão
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, -0.48, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.TorusGeometry(0.1, 0.022, 6, 16), gold, 0, 0.48, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.SphereGeometry(0.14, 14, 10), gold, 0, -0.62, 0, weapon);                           // pomo de ouro
-        // Colar que liga o cabo à cabeça
-        add(new THREE.CylinderGeometry(0.16, 0.2, 0.3, 14), gold, 0, 2.05, 0, weapon);
-        // Cabeça esférica com flanges verticais
-        const headY = 2.6;
-        add(new THREE.SphereGeometry(0.36, 20, 16), gold, 0, headY, 0, weapon);
-        for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2;
-            const fl = add(new THREE.BoxGeometry(0.07, 0.95, 0.16), gold, Math.cos(a) * 0.36, headY, Math.sin(a) * 0.36, weapon);
-            fl.rotation.y = -a;
-        }
-        // Espinhos de ouro saindo da cabeça
-        for (let i = 0; i < 9; i++) {
-            const phi = 0.35 + (i % 3) * 0.6, th = (i / 9) * Math.PI * 2 + (i % 2) * 0.3;
-            const d = new THREE.Vector3(Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th));
-            const spike = add(new THREE.ConeGeometry(0.06, 0.34, 6), gold, d.x * 0.5, headY + d.y * 0.5, d.z * 0.5, weapon);
-            spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
-        }
-        // Rosto demoníaco: chifres e olhos em brasa na frente da cabeça
-        for (const sx of [-1, 1]) {
-            const horn = add(new THREE.ConeGeometry(0.07, 0.5, 8), gold, sx * 0.22, headY + 0.45, 0.05, weapon);
-            horn.rotation.z = sx * -0.6;
-            add(new THREE.SphereGeometry(0.05, 8, 6), hellGlow, sx * 0.13, headY + 0.08, 0.32, weapon);
-        }
-        // Anel de runas em brasa no equador e núcleo incandescente
-        add(new THREE.TorusGeometry(0.37, 0.02, 6, 32), hellGlow, 0, headY, 0, weapon).rotation.x = Math.PI / 2;
-        add(new THREE.SphereGeometry(0.1, 10, 8), hellGlow, 0, headY + 0.38, 0.05, weapon);
 
         // ----- Cabeça (pivô no pescoço) -----
         const head = new THREE.Group();
@@ -411,7 +363,7 @@
         hud.add(nameSprite);
 
         return {
-            root, legL, legR, torso, head, armL, armR, weapon, cape, ring, hud, barBg, barFg,
+            root, legL, legR, torso, head, armL, armR, elbowL: armLParts.elbow, elbowR: armRParts.elbow, fistL: armLParts.fist, fistR: armRParts.fist, cape, ring, hud, barBg, barFg,
             eyeMat: mat.eye, edgeMat: mat.edge, trimMat: mat.trim, mats: mat
         };
     }
@@ -535,12 +487,10 @@
         _chooseAction(dt, dx, dz, dist) {
             const b = this.boss;
             const P = PHASES[b.phase - 1];
-            if (b.phase >= 3 && b.specialCd <= 0 && dist > 5 && dist < 16) {
-                this._startAct('dash');
-            } else if (b.phase >= 2 && b.specialCd <= 0 && dist <= 9) {
-                this._startAct('shock');
-            } else if (dist <= DEF.attackRange && b.atkCd <= 0) {
-                this._startAct(this._pickMelee(b.phase));
+            if (dist <= DEF.attackRange && b.atkCd <= 0) {
+                // Alterna soco direito e esquerdo
+                b.lastPunch = b.lastPunch === 'punchR' ? 'punchL' : 'punchR';
+                this._startAct(b.lastPunch);
             } else if (dist > DEF.attackRange * 0.8) {
                 b.moving = true;
                 this._moveToward(this.player.position.x, this.player.position.z, P.speed, dt);
@@ -549,19 +499,10 @@
             }
         }
 
-        /** Sorteia o golpe corpo a corpo: a fase 3 libera o ataque máximo. */
-        _pickMelee(phase) {
-            const pool = ['melee', 'downcut', 'sideslash', 'xcut', 'combo'];
-            if (phase >= 3) pool.push('maxatk');
-            return pool[Math.floor(Math.random() * pool.length)];
-        }
-
         _startAct(type) {
             const b = this.boss;
-            b.act = { type, t: 0, hit: false, hit2: false, hits: [false, false, false], stage: 'wind', runT: 0, dirX: 0, dirZ: 0 };
+            b.act = { type, t: 0, hit: false, stage: 'wind', runT: 0, dirX: 0, dirZ: 0 };
             b.moving = false;
-            if (type === 'shock') b.specialCd = 7;
-            if (type === 'dash') b.specialCd = 5.5;
         }
 
         _runAct(dt, dx, dz, dist) {
@@ -569,74 +510,13 @@
             const a = b.act;
             const P = PHASES[b.phase - 1];
             a.t += dt;
-
-            if (a.type === 'melee') {
-                // Aviso de 0,45 s, depois o golpe
-                if (a.t >= 0.45 && !a.hit) {
-                    a.hit = true;
-                    if (this._weaponHits()) this._hitPlayer(DEF.damage);
-                }
-                if (a.t >= 0.75) this._endAct(P.atkCd);
-            } else if (a.type === 'shock') {
-                // Braços erguidos, depois o anel de choque
-                if (a.t >= 0.8 && !a.hit) {
-                    a.hit = true;
-                    this._spawnRing(b.pos, DEF.shockRadius, 0.6);
-                    if (dist <= DEF.shockRadius) this._hitPlayer(DEF.shockDamage);
-                }
-                if (a.t >= 1.0) this._endAct(P.atkCd);
-            } else if (a.type === 'dash') {
-                if (a.stage === 'wind') {
-                    // Agacha e trava a direção do ataque
-                    if (a.t >= 0.9) {
-                        a.stage = 'run';
-                        const d = Math.hypot(dx, dz) || 1;
-                        a.dirX = dx / d;
-                        a.dirZ = dz / d;
-                    }
-                } else {
-                    a.runT += dt;
-                    const step = 14 * dt;
-                    this._moveBy(a.dirX * step, a.dirZ * step);
-                    const px = this.player.position.x - b.pos.x, pz = this.player.position.z - b.pos.z;
-                    if (!a.hit && Math.hypot(px, pz) < 2.4) {
-                        a.hit = true;
-                        this._hitPlayer(DEF.dashDamage);
-                    }
-                    if (a.runT >= 0.55) this._endAct(P.atkCd * 0.7);
-                }
-            } else if (a.type === 'downcut') {
-                // Corte para baixo: a maça despenca da altura da cabeça até o chão, à frente
-                if (a.t >= 0.46 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 1.0); }
-                if (a.t >= 0.85) this._endAct(P.atkCd);
-            } else if (a.type === 'sideslash') {
-                // Corte horizontal da esquerda para a direita
-                if (a.t >= 0.4 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.8); }
-                if (a.t >= 0.75) this._endAct(P.atkCd);
-            } else if (a.type === 'xcut') {
-                // Dois cortes diagonais formando um X (golpes aos 0,3 s e 0,6 s)
-                if (a.t >= 0.3 && !a.hit) { a.hit = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.55); }
-                if (a.t >= 0.6 && !a.hit2) { a.hit2 = true; if (this._weaponHits()) this._hitPlayer(DEF.damage * 0.55); }
-                if (a.t >= 0.95) this._endAct(P.atkCd);
-            } else if (a.type === 'combo') {
-                // Três golpes seguidos: dois cortes laterais e uma pancada final mais forte
-                const times = [0.3, 0.6, 0.95];
-                for (let i = 0; i < 3; i++) {
-                    if (a.t >= times[i] && !a.hits[i]) {
-                        a.hits[i] = true;
-                        if (this._weaponHits()) this._hitPlayer(DEF.damage * (i === 2 ? 0.75 : 0.45));
-                    }
-                }
-                if (a.t >= 1.3) this._endAct(P.atkCd * 1.2);
-            } else if (a.type === 'maxatk') {
-                // Carga de 1,9 s com a arma erguida; golpe total que racha o chão
-                if (a.t >= 1.9 && !a.hit) {
-                    a.hit = true;
-                    this._spawnRing(b.pos, DEF.shockRadius * 1.2, 0.9);
-                    if (dist <= DEF.shockRadius * 1.1) this._hitPlayer(DEF.damage * 1.8);
-                }
-                if (a.t >= 2.5) this._endAct(P.atkCd * 1.5);
+            // O golpe sai quando o punho chega à frente (0,28 s)
+            if (a.t >= 0.28 && !a.hit) {
+                a.hit = true;
+                const fist = a.type === 'punchR' ? b.parts.fistR : b.parts.fistL;
+                if (this._fistHits(fist)) this._hitPlayer(DEF.punchDamage);
             }
+            if (a.t >= 0.62) this._endAct(P.atkCd * 0.6);
         }
 
         _endAct(cd) {
@@ -645,17 +525,14 @@
             b.atkCd = cd;
         }
 
-        /** Acerto real: a cabeça e o cabo da maça precisam estar perto do jogador (plano horizontal). */
-        _weaponHits() {
-            const b = this.boss, w = b.parts.weapon;
-            w.updateMatrixWorld(true);
-            const pts = [new THREE.Vector3(0, 2.6, 0), new THREE.Vector3(0, 1.2, 0)];
-            for (const v of pts) {
-                w.localToWorld(v);
-                const px = this.player.position.x - v.x, pz = this.player.position.z - v.z;
-                if (Math.hypot(px, pz) <= DEF.weaponReach) return true;
-            }
-            return false;
+        /** Acerto real: o punho precisa estar perto do jogador (plano horizontal e altura). */
+        _fistHits(fist) {
+            const v = new THREE.Vector3();
+            fist.updateMatrixWorld(true);
+            fist.getWorldPosition(v);
+            const px = this.player.position.x - v.x, pz = this.player.position.z - v.z;
+            const h = Math.abs(v.y - this.player.position.y);
+            return Math.hypot(px, pz) <= DEF.fistReach && h < 2.6;
         }
 
         _hitPlayer(amount) {
@@ -733,108 +610,36 @@
                 p.armL.rotation.x = -0.15 + Math.sin(t * 1.6) * 0.05;
                 p.armR.rotation.x = -0.25 + Math.sin(t * 1.6 + 1) * 0.05;
             }
-            p.weapon.rotation.x = SWORD_REST;
 
-            // Zera rotações laterais fora dos golpes que as usam
-            p.armR.rotation.z *= 0.85;
-            p.torso.rotation.y *= 0.85;
-            if (a && a.type === 'melee') {
-                // Espada erguida (0–0,45 s) e golpe para baixo (0,45–0,75 s)
-                const k = a.t < 0.45 ? ease(a.t / 0.45) : ease((a.t - 0.45) / 0.3);
-                p.armR.rotation.x = a.t < 0.45 ? -2.7 * k : -2.7 + (2.7 + 1.1) * k;
-                p.armL.rotation.x = -0.6 + 0.3 * k;
-                p.torso.rotation.x = a.t < 0.45 ? -0.1 * k : -0.1 + 0.35 * k;
-            } else if (a && a.type === 'shock') {
-                const k = ease(a.t / 0.5);
-                const fall = a.t > 0.8 ? ease((a.t - 0.8) / 0.2) : 0;
-                p.armL.rotation.x = (-2.8 * k) * (1 - fall);
-                p.armR.rotation.x = (-2.8 * k) * (1 - fall);
-                p.torso.rotation.x = -0.15 * k;
-            } else if (a && a.type === 'downcut') {
-                // Maça erguida acima da cabeça e despencando para baixo, à frente do corpo
-                if (a.t < 0.35) {
-                    const k = ease(c01(a.t / 0.35));
-                    p.armR.rotation.x = -3.0 * k;
-                    p.armR.rotation.z = 0.15 * k;
-                    p.torso.rotation.x = -0.25 * k;
-                    p.armL.rotation.x = -0.5 * k;
-                } else {
-                    const k = ease(c01((a.t - 0.35) / 0.15));
-                    p.armR.rotation.x = -3.0 + 3.8 * k;
-                    p.armR.rotation.z = 0.15 * (1 - k);
-                    p.torso.rotation.x = -0.25 + 0.55 * k;
-                    p.armL.rotation.x = -0.5 + 0.2 * k;
-                }
-            } else if (a && a.type === 'sideslash') {
-                // Arma na altura do peito, varrendo da esquerda para a direita
-                const k = ease(c01(a.t / 0.4));
-                p.armR.rotation.x = -1.3;
-                p.armR.rotation.z = 1.0 - 2.0 * k;
-                p.torso.rotation.y = 0.6 - 1.2 * k;
-                p.armL.rotation.x = -0.5;
-            } else if (a && a.type === 'xcut') {
-                // Primeiro corte ↘ (esquerda-alto para direita-baixo), depois ↙
-                if (a.t < 0.3) {
-                    const k = ease(c01(a.t / 0.3));
-                    p.armR.rotation.x = -2.2 + 1.6 * k;
-                    p.armR.rotation.z = 0.9 - 1.8 * k;
-                } else {
-                    const k = ease(c01((a.t - 0.3) / 0.3));
-                    p.armR.rotation.x = -0.6 - 1.6 * k;
-                    p.armR.rotation.z = -0.9 + 1.8 * k;
-                }
-            } else if (a && a.type === 'combo') {
-                // Corte (esq→dir), corte (dir→esq), pancada de cima
-                if (a.t < 0.3) {
-                    const k = ease(c01(a.t / 0.3));
-                    p.armR.rotation.x = -1.4;
-                    p.armR.rotation.z = 1.0 - 2.0 * k;
-                    p.torso.rotation.y = 0.5 - 1.0 * k;
-                } else if (a.t < 0.6) {
-                    const k = ease(c01((a.t - 0.3) / 0.3));
-                    p.armR.rotation.x = -1.4;
-                    p.armR.rotation.z = -1.0 + 2.0 * k;
-                    p.torso.rotation.y = -0.5 + 1.0 * k;
-                } else {
-                    const k = ease(c01((a.t - 0.6) / 0.35));
-                    p.armR.rotation.x = -1.4 - 1.5 * k;
-                    p.armR.rotation.z = 0;
-                    p.torso.rotation.y = 0;
-                    p.torso.rotation.x = 0.3 * k;
-                }
-            } else if (a && a.type === 'maxatk') {
-                // Carga: ergue a arma com os dois braços e os olhos brilham; depois desce com força
-                if (a.t < 1.9) {
-                    const k = ease(c01(a.t / 1.3));
-                    p.armR.rotation.x = -3.0 * k;
-                    p.armL.rotation.x = -3.0 * k;
-                    p.torso.rotation.x = -0.2 * k;
-                    p.eyeMat.emissiveIntensity = 1.6 + 3 * k;
-                } else {
-                    const k = ease(c01((a.t - 1.9) / 0.15));
-                    p.armR.rotation.x = -3.0 + 3.9 * k;
-                    p.armL.rotation.x = -3.0 + 3.9 * k;
-                    p.torso.rotation.x = -0.2 + 0.6 * k;
-                    p.eyeMat.emissiveIntensity = 4.6;
-                }
-            } else if (a && a.type === 'dash') {
-                if (a.stage === 'wind') {
-                    const k = ease(a.t / 0.9);
-                    p.torso.rotation.x = 0.5 * k;
-                    p.armR.rotation.x = -1.2 * k;
-                    p.armL.rotation.x = -1.2 * k;
-                    p.legL.rotation.x = 0.4 * k;
-                    p.legR.rotation.x = -0.4 * k;
-                } else {
-                    p.torso.rotation.x = 0.5;
-                    p.armR.rotation.x = -1.2;
-                    p.armL.rotation.x = -1.2;
-                    const s = Math.sin(a.runT * 30);
-                    p.legL.rotation.x = s * 0.8;
-                    p.legR.rotation.x = -s * 0.8;
-                }
-            } else {
-                p.torso.rotation.x *= 0.85;
+            if (!(a && a.type.startsWith('punch'))) p.torso.rotation.y *= 0.85;
+            // Guarda natural: cotovelos levemente dobrados
+            p.elbowL.rotation.x = -0.35;
+            p.elbowR.rotation.x = -0.35;
+
+            if (a && (a.type === 'punchR' || a.type === 'punchL')) {
+                // Soco: guarda → braço estende pelo cotovelo → tronco gira → recolhe à guarda
+                const R = a.type === 'punchR';
+                const sg = R ? 1 : -1;
+                const arm = R ? p.armR : p.armL, elb = R ? p.elbowR : p.elbowL;
+                const guardArm = R ? p.armL : p.armR, guardElb = R ? p.elbowL : p.elbowR;
+                // [tempo, ombro, cotovelo, giro do tronco]
+                const kf = [
+                    [0, -0.3, -0.35, 0],
+                    [0.12, -1.05, -1.9, -0.35 * sg],
+                    [0.28, -1.55, -0.05, 0.4 * sg],
+                    [0.45, -1.3, -1.0, 0.15 * sg],
+                    [0.62, -0.3, -0.35, 0]
+                ];
+                let i = 0;
+                while (i < kf.length - 2 && a.t > kf[i + 1][0]) i++;
+                const u = ease((a.t - kf[i][0]) / (kf[i + 1][0] - kf[i][0]));
+                const lerp = (x, y) => x + (y - x) * u;
+                arm.rotation.x = lerp(kf[i][1], kf[i + 1][1]);
+                elb.rotation.x = lerp(kf[i][2], kf[i + 1][2]);
+                p.torso.rotation.y = lerp(kf[i][3], kf[i + 1][3]);
+                // Braço de guarda fica erguido protegendo o rosto
+                guardArm.rotation.x = -1.0;
+                guardElb.rotation.x = -1.7;
             }
 
             // Flash de dano
